@@ -47,7 +47,6 @@ void sendJson(int statusCode, const JsonDocument& doc) {
   String payload;
   payload.reserve(measureJson(doc) + 1);
   serializeJson(doc, payload);
-  server.sendHeader("Connection", "close"); // Release TCP socket immediately
   server.send(statusCode, "application/json", payload);
 }
 
@@ -68,18 +67,29 @@ bool parseRequestJson(JsonDocument& doc) {
 }
 
 void handleRoot() {
+  NetWatch::noteInboundTraffic();
   if (LittleFS.exists(INDEX_HTML_GZ_PATH)) {
     File f = LittleFS.open(INDEX_HTML_GZ_PATH, "r");
     server.sendHeader("Content-Encoding", "gzip");
     server.sendHeader("Cache-Control", "max-age=3600");
-    server.streamFile(f, "text/html");
+    if (server.method() == HTTP_HEAD) {
+      server.sendHeader("Content-Length", String(f.size()));
+      server.send(200, "text/html", "");
+    } else {
+      server.streamFile(f, "text/html");
+    }
     f.close();
     return;
   }
   if (LittleFS.exists(INDEX_HTML_PATH)) {
     File f = LittleFS.open(INDEX_HTML_PATH, "r");
     server.sendHeader("Cache-Control", "no-cache");
-    server.streamFile(f, "text/html");
+    if (server.method() == HTTP_HEAD) {
+      server.sendHeader("Content-Length", String(f.size()));
+      server.send(200, "text/html", "");
+    } else {
+      server.streamFile(f, "text/html");
+    }
     f.close();
     return;
   }
@@ -648,6 +658,7 @@ void begin(const char* wifiMode, const String& ipAddress) {
   server.enableCORS(true);
 
   server.on("/", HTTP_GET, handleRoot);
+  server.on("/", HTTP_HEAD, handleRoot);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/logs", HTTP_GET, handleLogs);
   server.on("/api/diag", HTTP_GET, handleGetDiag);
