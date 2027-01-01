@@ -133,9 +133,10 @@ button, input, select { font: inherit; color: inherit; }
 .remote-shell {
   background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
   border: 1px solid var(--accent-border);
-  border-radius: 30px;
-  padding: 18px 16px 20px;
+  border-radius: 28px;
+  padding: 16px 14px 18px;
   box-shadow: var(--shadow), 0 0 28px -12px var(--accent-glow);
+  overflow-x: hidden;
 }
 .remote-header {
   display: flex;
@@ -160,10 +161,10 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 8px var(--accent);
 }
 
-.row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
-.row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
-.row-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 12px; }
-.row-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+.row-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 9px; margin-bottom: 14px; }
+.row-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; margin-bottom: 12px; }
+.row-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin-bottom: 12px; }
+.row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }
 
 .r-btn {
   position: relative;
@@ -220,20 +221,21 @@ button, input, select { font: inherit; color: inherit; }
   box-shadow: 0 0 0 2px var(--accent-glow), 0 0 14px var(--accent-glow);
 }
 
-/* Rockers + D-Pad */
+/* Rockers + D-Pad (responsive for 360px phones through desktop) */
 .main-controls {
   display: grid;
-  grid-template-columns: 78px 1fr 78px;
-  gap: 10px;
+  grid-template-columns: minmax(56px, 76px) minmax(0, 1fr) minmax(56px, 76px);
+  gap: 8px;
   align-items: center;
   margin-bottom: 14px;
 }
 .rocker {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
   border: 1px solid var(--border);
-  border-radius: 24px;
+  border-radius: 22px;
   overflow: hidden;
   box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
 }
@@ -242,13 +244,14 @@ button, input, select { font: inherit; color: inherit; }
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  height: 60px;
+  height: clamp(50px, 14vw, 60px);
+  min-width: 0;
 }
 .rocker-label {
   text-align: center;
   font-size: 10px;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   color: var(--accent);
   padding: 4px 0;
   border-top: 1px solid var(--border);
@@ -257,20 +260,34 @@ button, input, select { font: inherit; color: inherit; }
 }
 .dpad {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  grid-template-rows: repeat(3, 54px);
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, clamp(42px, 12.5vw, 54px));
+  gap: 5px;
+  min-width: 0;
 }
-.dpad .r-btn { height: 54px; border-radius: 15px; }
+.dpad .r-btn {
+  height: 100%;
+  min-width: 0;
+  padding: 0;
+  border-radius: 14px;
+}
+.dpad .r-btn svg { width: 20px; height: 20px; }
 .dpad .ok-btn {
   border-radius: 999px;
   background: linear-gradient(180deg, var(--accent-soft) 0%, var(--surface-3) 100%);
   border-color: var(--accent-border);
   font-weight: 800;
-  font-size: 14px;
-  letter-spacing: 0.04em;
+  font-size: clamp(11px, 3.2vw, 14px);
+  letter-spacing: 0.03em;
 }
 .dpad-spacer { pointer-events: none; }
+@media (max-width: 400px) {
+  .app { padding: 10px 10px 28px; }
+  .remote-shell { padding: 14px 10px 16px; border-radius: 24px; }
+  .r-btn { min-width: 0; padding: 0 2px; }
+  .r-btn.compact svg { width: 17px; height: 17px; }
+  .r-btn .sub { font-size: 9.5px; }
+}
 
 .section-label {
   font-size: 10px;
