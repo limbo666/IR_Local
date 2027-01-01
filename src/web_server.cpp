@@ -2,6 +2,7 @@
 #include "config.h"
 #include "diag_log.h"
 #include "ir_handler.h"
+#include "net_watch.h"
 #include "status_led.h"
 #include "storage.h"
 
@@ -42,6 +43,7 @@ const char* resetReasonString() {
 }
 
 void sendJson(int statusCode, const JsonDocument& doc) {
+  NetWatch::noteInboundTraffic();
   String payload;
   payload.reserve(measureJson(doc) + 1);
   serializeJson(doc, payload);
@@ -100,6 +102,8 @@ void handleStatus() {
   doc["last_send_ms"] = DiagLog::getLastSendMs();
   doc["max_send_ms"] = DiagLog::getMaxSendMs();
   doc["diag_log_enabled"] = DiagLog::isEnabled();
+  doc["lan_reachable"] = NetWatch::isReachable();
+  doc["lan_fail_count"] = NetWatch::getFailCount();
   doc["fs_used_bytes"] = st.usedBytes;
   doc["fs_total_bytes"] = st.totalBytes;
   doc["ir_rx_pin"] = IR_RX_PIN;
@@ -371,7 +375,6 @@ void handleSend() {
     return;
   }
 
-  StatusLed::flashTx();
   const uint32_t t0 = millis();
   String mode;
   if (!IrHandler::send(frame, mode)) {
@@ -381,6 +384,7 @@ void handleSend() {
     sendJson(500, err);
     return;
   }
+  StatusLed::flashTx(); // Start flash AFTER blocking IR burst so the full ~180ms is visible
   DiagLog::recordSendDuration(millis() - t0);
 
   JsonDocument res;
@@ -429,12 +433,12 @@ void handleTrigger() {
     frame.repeat = static_cast<uint16_t>(repeatOverride);
   }
 
-  StatusLed::flashTx();
   String mode;
   if (!IrHandler::send(frame, mode)) {
     sendError(500, "transmit_failed");
     return;
   }
+  StatusLed::flashTx();
 
   WebUi::addLog("API Trigger " + devId + "/" + buttonQuery + " -> " + frame.hex);
   JsonDocument res;
@@ -459,12 +463,12 @@ void handleSendRaw() {
     sendError(400, "invalid_frame");
     return;
   }
-  StatusLed::flashTx();
   String mode;
   if (!IrHandler::send(frame, mode)) {
     sendError(500, "transmit_failed");
     return;
   }
+  StatusLed::flashTx();
   JsonDocument res;
   res["sent"] = true;
   res["protocol"] = frame.protocol;

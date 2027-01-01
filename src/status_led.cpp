@@ -72,7 +72,7 @@ void setState(LedState state) {
 }
 
 void flashTx() {
-  gTxFlashUntilMs = millis() + 120;
+  gTxFlashUntilMs = millis() + 180;
 }
 
 LedConfig getConfig() {

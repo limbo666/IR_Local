@@ -10,6 +10,7 @@
 #include "config.h"
 #include "diag_log.h"
 #include "ir_handler.h"
+#include "net_watch.h"
 #include "status_led.h"
 #include "storage.h"
 #include "web_server.h"
@@ -21,6 +22,7 @@ String gWifiMode = "AP";
 String gIpAddress = "192.168.4.1";
 String gLastOtaError = "";
 bool gOtaReady = false;
+bool gOtaActive = false;
 uint32_t gLastAnnounceMs = 0;
 uint32_t gLastWifiCheckMs = 0;
 uint32_t gLastReconnectMs = 0;
@@ -84,6 +86,7 @@ bool startWiFi(String& outMode, String& outIp) {
 void setupOta() {
   ArduinoOTA.setHostname(MDNS_HOSTNAME);
   ArduinoOTA.onStart([]() {
+    gOtaActive = true;
     StatusLed::setState(LedState::OtaUpdating);
     StatusLed::loop(); // Write steady Purple once, then stop touching RMT
     WebUi::addLog("OTA update started");
@@ -94,10 +97,12 @@ void setupOta() {
     esp_task_wdt_reset();
   });
   ArduinoOTA.onEnd([]() {
+    gOtaActive = false;
     WebUi::addLog("OTA update complete — rebooting");
     DiagLog::logEvent("OTA_OK");
   });
   ArduinoOTA.onError([](ota_error_t error) {
+    gOtaActive = false;
     gLastOtaError = String("OTA_ERR_") + String(static_cast<int>(error));
     WebUi::addLog("OTA error: " + gLastOtaError);
     DiagLog::logEvent("OTA_ERR " + gLastOtaError);
@@ -140,6 +145,7 @@ void handleUdpDiscovery() {
     if (len > 0) {
       buf[len] = '\0';
       if (strstr(buf, "DISCOVER_IR") != nullptr) {
+        NetWatch::noteInboundTraffic();
         const String payload = buildDiscoveryPayload();
         gUdp.beginPacket(gUdp.remoteIP(), gUdp.remotePort());
         gUdp.print(payload);
@@ -161,15 +167,18 @@ void checkWifiHealth() {
   gLastWifiCheckMs = now;
 
   if (gWifiMode == "STA") {
-    const bool connected = (WiFi.status() == WL_CONNECTED);
-    StatusLed::setState(connected ? LedState::StaConnected : LedState::StaLost);
-    if (connected) {
+    const bool wifiUp = (WiFi.status() == WL_CONNECTED);
+    const bool trulyReachable = wifiUp && NetWatch::isReachable();
+    if (!gOtaActive) {
+      StatusLed::setState(trulyReachable ? LedState::StaConnected : LedState::StaLost);
+    }
+    if (wifiUp) {
       gIpAddress = WiFi.localIP().toString();
       if (!gWasStaConnected) {
-        // Re-bind UDP listener cleanly after a Wi-Fi drop/reconnect.
         gUdp.stop();
         gUdp.begin(UDP_DISCOVERY_PORT);
         sendUdpBroadcast();
+        NetWatch::noteInboundTraffic();
         WebUi::addLog("WiFi STA recovered: " + gIpAddress);
         DiagLog::logEvent("WIFI_RECOVERED " + gIpAddress + " rssi=" + String(WiFi.RSSI()));
       }
@@ -222,6 +231,7 @@ void setup() {
   gUdp.begin(UDP_DISCOVERY_PORT);
   Serial.printf("[UDP] Discovery listening on port %u\n", UDP_DISCOVERY_PORT);
   sendUdpBroadcast();
+  NetWatch::begin();
 
   WebUi::begin(gWifiMode.c_str(), gIpAddress);
 
@@ -247,6 +257,7 @@ void loop() {
   }
   handleUdpDiscovery();
   checkWifiHealth();
+  NetWatch::loop(gWifiMode == "STA", gOtaActive);
   DiagLog::checkHeap();
   StatusLed::loop();
 }
