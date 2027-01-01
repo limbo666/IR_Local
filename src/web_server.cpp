@@ -70,12 +70,14 @@ void handleRoot() {
   NetWatch::noteInboundTraffic();
   if (LittleFS.exists(INDEX_HTML_GZ_PATH)) {
     File f = LittleFS.open(INDEX_HTML_GZ_PATH, "r");
-    server.sendHeader("Content-Encoding", "gzip");
     server.sendHeader("Cache-Control", "no-cache");
     if (server.method() == HTTP_HEAD) {
-      server.sendHeader("Content-Length", String(f.size()));
+      // Only send Content-Encoding & Content-Length once on HEAD.
+      server.sendHeader("Content-Encoding", "gzip");
+      server.setContentLength(f.size());
       server.send(200, "text/html", "");
     } else {
+      // arduino-esp32 WebServer::streamFile() automatically adds Content-Encoding: gzip for .gz files!
       server.streamFile(f, "text/html");
     }
     f.close();
@@ -85,7 +87,7 @@ void handleRoot() {
     File f = LittleFS.open(INDEX_HTML_PATH, "r");
     server.sendHeader("Cache-Control", "no-cache");
     if (server.method() == HTTP_HEAD) {
-      server.sendHeader("Content-Length", String(f.size()));
+      server.setContentLength(f.size());
       server.send(200, "text/html", "");
     } else {
       server.streamFile(f, "text/html");
