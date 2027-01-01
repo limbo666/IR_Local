@@ -26,7 +26,19 @@ bool gOtaActive = false;
 uint32_t gLastAnnounceMs = 0;
 uint32_t gLastWifiCheckMs = 0;
 uint32_t gLastReconnectMs = 0;
+uint32_t gDisconnectedSinceMs = 0;
 bool gWasStaConnected = false;
+
+// Thread-safe flag written from WiFi event callback; drained on main loop() thread.
+volatile int gLastDisconnectReason = 0;
+volatile bool gDisconnectEventPending = false;
+
+void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    gLastDisconnectReason = static_cast<int>(info.wifi_sta_disconnected.reason);
+    gDisconnectEventPending = true;
+  }
+}
 
 void loadStaCredentials(String& outSsid, String& outPass) {
   Preferences prefs;
@@ -48,6 +60,7 @@ bool startWiFi(String& outMode, String& outIp) {
 
   if (ssid.length() > 0) {
     Serial.printf("[WiFi] Connecting to STA '%s'...\n", ssid.c_str());
+    WiFi.onEvent(onWifiEvent);
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false); // Prevent modem sleep dropping HTTP/UDP packets
     WiFi.setAutoReconnect(true);
@@ -162,6 +175,15 @@ void handleUdpDiscovery() {
 }
 
 void checkWifiHealth() {
+  // Drain exact 802.11 disconnect reason safely on the main loop() thread.
+  if (gDisconnectEventPending) {
+    gDisconnectEventPending = false;
+    const int reason = gLastDisconnectReason;
+    Serial.printf("[WiFi] Disconnect event reason=%d\n", reason);
+    WebUi::addLog("WiFi disc reason=" + String(reason));
+    DiagLog::logEvent("WIFI_DISC reason=" + String(reason));
+  }
+
   const uint32_t now = millis();
   if (now - gLastWifiCheckMs < 2000) return;
   gLastWifiCheckMs = now;
@@ -173,6 +195,7 @@ void checkWifiHealth() {
       StatusLed::setState(trulyReachable ? LedState::StaConnected : LedState::StaLost);
     }
     if (wifiUp) {
+      gDisconnectedSinceMs = 0;
       gIpAddress = WiFi.localIP().toString();
       if (!gWasStaConnected) {
         gUdp.stop();
@@ -188,7 +211,17 @@ void checkWifiHealth() {
         DiagLog::logEvent("WIFI_LOST");
       }
       gWasStaConnected = false;
-      if (now - gLastReconnectMs >= 10000) {
+      if (gDisconnectedSinceMs == 0) {
+        gDisconnectedSinceMs = now;
+      }
+      // If disconnected continuously for 60s, clean reboot to guarantee fresh Wi-Fi association.
+      if (now - gDisconnectedSinceMs >= 60000) {
+        Serial.println("[WiFi] Offline 60s — rebooting for clean re-association...");
+        DiagLog::logEvent("WIFI_60S_REBOOT");
+        delay(100);
+        ESP.restart();
+      }
+      if (now - gLastReconnectMs >= 15000) {
         gLastReconnectMs = now;
         Serial.println("[WiFi] STA lost — attempting reconnect...");
         WebUi::addLog("WiFi STA lost — reconnecting");
