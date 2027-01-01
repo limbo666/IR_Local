@@ -481,6 +481,7 @@ button, input, select { font: inherit; color: inherit; }
 <div class="app">
   <div class="topbar">
     <select id="deviceSelect" class="device-select" aria-label="Select device"></select>
+    <button class="status-pill" id="diagAlertPill" style="display:none; cursor:pointer; border-color:rgba(245,158,11,0.55); background:rgba(245,158,11,0.16); color:#fde68a;" title="Diagnostic fault(s) logged — tap to view">&#x26A0; <span id="diagAlertCount">0</span></button>
     <div class="status-pill">
       <span class="dot" id="statusDot"></span>
       <span id="statusText">Connecting</span>
@@ -792,6 +793,22 @@ button, input, select { font: inherit; color: inherit; }
       </div>
     </div>
     <div class="card">
+      <h3>
+        <span>Persistent Diag Log</span>
+        <span class="badge" id="diagLogBadge">ON</span>
+      </h3>
+      <div class="toggle-row">
+        <span>Save critical events to <code>/diag.log</code> (4 KB cap)</span>
+        <input type="checkbox" id="diagEnabled" checked>
+      </div>
+      <div class="hint" id="diagMetrics" style="margin-bottom:8px;">Loading metrics...</div>
+      <div class="log-box mono" id="diagLogBox" style="margin-bottom:8px;">No events logged.</div>
+      <div class="btn-row">
+        <button class="btn" id="btnDiagRefresh">Refresh</button>
+        <button class="btn danger" id="btnDiagClear">Clear Log</button>
+      </div>
+    </div>
+    <div class="card">
       <h3><span>External Trigger API</span></h3>
       <div class="hint mono" style="margin-top:0; word-break:break-all;">
         GET http://ir.local/api/trigger?button=power<br>
@@ -1085,7 +1102,40 @@ button, input, select { font: inherit; color: inherit; }
         $('ledBadge').textContent = led.enabled ? 'ON' : 'OFF';
         $('ledBadge').className = led.enabled ? 'badge ok' : 'badge';
       } catch (_) {}
+      await refreshDiag();
     }
+  }
+
+  function countDiagFaults(logText) {
+    if (!logText) return 0;
+    const faultRe = /(rst=4|rst=5|rst=6|rst=7|rst=9|LOW_HEAP|SLOW_SEND|WIFI_LOST|NET_HALF_OPEN|NET_SELF_REBOOT|OTA_ERR|HTTP_OTA_ERR|HTTP_OTA_ABORTED)/g;
+    const m = logText.match(faultRe);
+    return m ? m.length : 0;
+  }
+
+  async function refreshDiag() {
+    if (demoMode) return;
+    try {
+      const d = await api('/api/diag');
+      $('diagEnabled').checked = !!d.enabled;
+      $('diagLogBadge').textContent = d.enabled ? 'ON' : 'OFF';
+      $('diagLogBadge').className = d.enabled ? 'badge ok' : 'badge';
+      const minKb = Math.round((d.min_free_heap_bytes || 0) / 1024);
+      const rssiNote = (sysStatus && sysStatus.rssi && sysStatus.rssi < -75) ? ' · <strong style="color:#fde68a;">Weak Wi-Fi</strong>' : '';
+      $('diagMetrics').innerHTML = `Reset: <strong>${escapeHtml(d.reset_reason || 'N/A')}</strong> · Min Heap: <strong>${minKb} KB</strong> · Send: <strong>${d.last_send_ms || 0} / ${d.max_send_ms || 0} ms</strong>${rssiNote}`;
+      const lines = (d.log || '').trim().split('\n').filter(Boolean).reverse();
+      $('diagLogBox').innerHTML = lines.length
+        ? lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')
+        : 'No events logged.';
+      const faults = countDiagFaults(d.log || '');
+      const pill = $('diagAlertPill');
+      if (faults > 0) {
+        $('diagAlertCount').textContent = String(faults);
+        pill.style.display = 'inline-flex';
+      } else {
+        pill.style.display = 'none';
+      }
+    } catch (_) {}
   }
 
   async function refreshDevices() {
@@ -1292,7 +1342,40 @@ button, input, select { font: inherit; color: inherit; }
         $('ledBadge').textContent = led.enabled ? 'ON' : 'OFF';
         $('ledBadge').className = led.enabled ? 'badge ok' : 'badge';
       } catch (_) {}
+      await refreshDiag();
     }
+  }
+
+  function countDiagFaults(logText) {
+    if (!logText) return 0;
+    const faultRe = /(rst=4|rst=5|rst=6|rst=7|rst=9|LOW_HEAP|SLOW_SEND|WIFI_LOST|NET_HALF_OPEN|NET_SELF_REBOOT|OTA_ERR|HTTP_OTA_ERR|HTTP_OTA_ABORTED)/g;
+    const m = logText.match(faultRe);
+    return m ? m.length : 0;
+  }
+
+  async function refreshDiag() {
+    if (demoMode) return;
+    try {
+      const d = await api('/api/diag');
+      $('diagEnabled').checked = !!d.enabled;
+      $('diagLogBadge').textContent = d.enabled ? 'ON' : 'OFF';
+      $('diagLogBadge').className = d.enabled ? 'badge ok' : 'badge';
+      const minKb = Math.round((d.min_free_heap_bytes || 0) / 1024);
+      const rssiNote = (sysStatus && sysStatus.rssi && sysStatus.rssi < -75) ? ' · <strong style="color:#fde68a;">Weak Wi-Fi</strong>' : '';
+      $('diagMetrics').innerHTML = `Reset: <strong>${escapeHtml(d.reset_reason || 'N/A')}</strong> · Min Heap: <strong>${minKb} KB</strong> · Send: <strong>${d.last_send_ms || 0} / ${d.max_send_ms || 0} ms</strong>${rssiNote}`;
+      const lines = (d.log || '').trim().split('\n').filter(Boolean).reverse();
+      $('diagLogBox').innerHTML = lines.length
+        ? lines.map((l) => `<div>${escapeHtml(l)}</div>`).join('')
+        : 'No events logged.';
+      const faults = countDiagFaults(d.log || '');
+      const pill = $('diagAlertPill');
+      if (faults > 0) {
+        $('diagAlertCount').textContent = String(faults);
+        pill.style.display = 'inline-flex';
+      } else {
+        pill.style.display = 'none';
+      }
+    } catch (_) {}
   }
 
   // Quick-Learn Wizard (inside Settings)
@@ -1686,6 +1769,43 @@ button, input, select { font: inherit; color: inherit; }
       await api('/api/reboot', { method: 'POST' });
       toast('Rebooting ESP32...');
     } catch (e) { toast(`Reboot failed: ${e.message}`); }
+  });
+
+  $('diagAlertPill').addEventListener('click', () => {
+    switchTab('system');
+    refreshDiag();
+  });
+  $('btnDiagRefresh').addEventListener('click', refreshDiag);
+  $('diagEnabled').addEventListener('change', async () => {
+    if (demoMode) return;
+    try {
+      await api('/api/diag', { method: 'POST', body: JSON.stringify({ enabled: $('diagEnabled').checked }) });
+      await refreshDiag();
+      toast(`Diag log ${$('diagEnabled').checked ? 'enabled' : 'disabled'}`);
+    } catch (e) { toast(`Update failed: ${e.message}`); }
+  });
+  $('btnDiagClear').addEventListener('click', async () => {
+    if (demoMode) return;
+    try {
+      await api('/api/diag', { method: 'DELETE' });
+      await refreshDiag();
+      toast('Diag log cleared');
+    } catch (e) { toast(`Clear failed: ${e.message}`); }
+  });
+
+  // Auto-reconnect when waking phone or switching back to this tab.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.hidden || demoMode) return;
+    try {
+      sysStatus = await api('/api/status');
+      $('statusDot').className = 'dot online';
+      $('statusText').textContent = sysStatus.wifi_mode === 'STA' ? 'STA' : 'AP';
+      renderDiagnostics();
+      await refreshDiag();
+    } catch (_) {
+      $('statusDot').className = 'dot';
+      $('statusText').textContent = 'Offline';
+    }
   });
 
   init();
