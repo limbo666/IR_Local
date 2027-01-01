@@ -5,8 +5,10 @@
 #include <Preferences.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
+#include <esp_task_wdt.h>
 
 #include "config.h"
+#include "diag_log.h"
 #include "ir_handler.h"
 #include "status_led.h"
 #include "storage.h"
@@ -21,6 +23,8 @@ String gLastOtaError = "";
 bool gOtaReady = false;
 uint32_t gLastAnnounceMs = 0;
 uint32_t gLastWifiCheckMs = 0;
+uint32_t gLastReconnectMs = 0;
+bool gWasStaConnected = false;
 
 void loadStaCredentials(String& outSsid, String& outPass) {
   Preferences prefs;
@@ -43,6 +47,8 @@ bool startWiFi(String& outMode, String& outIp) {
   if (ssid.length() > 0) {
     Serial.printf("[WiFi] Connecting to STA '%s'...\n", ssid.c_str());
     WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false); // Prevent modem sleep dropping HTTP/UDP packets
+    WiFi.setAutoReconnect(true);
     WiFi.begin(ssid.c_str(), pass.c_str());
 
     const uint32_t start = millis();
@@ -55,6 +61,7 @@ bool startWiFi(String& outMode, String& outIp) {
     if (WiFi.status() == WL_CONNECTED) {
       outMode = "STA";
       outIp = WiFi.localIP().toString();
+      gWasStaConnected = true;
       Serial.printf("[WiFi] Connected! IP: %s (RSSI %d dBm)\n", outIp.c_str(), WiFi.RSSI());
       StatusLed::setState(LedState::StaConnected);
       WebUi::addLog("WiFi STA connected: " + outIp);
@@ -78,14 +85,22 @@ void setupOta() {
   ArduinoOTA.setHostname(MDNS_HOSTNAME);
   ArduinoOTA.onStart([]() {
     StatusLed::setState(LedState::OtaUpdating);
+    StatusLed::loop(); // Write steady Purple once, then stop touching RMT
     WebUi::addLog("OTA update started");
+    DiagLog::logEvent("OTA_START");
+    esp_task_wdt_reset();
+  });
+  ArduinoOTA.onProgress([](unsigned int, unsigned int) {
+    esp_task_wdt_reset();
   });
   ArduinoOTA.onEnd([]() {
     WebUi::addLog("OTA update complete — rebooting");
+    DiagLog::logEvent("OTA_OK");
   });
   ArduinoOTA.onError([](ota_error_t error) {
     gLastOtaError = String("OTA_ERR_") + String(static_cast<int>(error));
     WebUi::addLog("OTA error: " + gLastOtaError);
+    DiagLog::logEvent("OTA_ERR " + gLastOtaError);
     StatusLed::setState(gWifiMode == "STA" ? LedState::StaConnected : LedState::ApMode);
   });
   ArduinoOTA.begin();
@@ -150,6 +165,26 @@ void checkWifiHealth() {
     StatusLed::setState(connected ? LedState::StaConnected : LedState::StaLost);
     if (connected) {
       gIpAddress = WiFi.localIP().toString();
+      if (!gWasStaConnected) {
+        // Re-bind UDP listener cleanly after a Wi-Fi drop/reconnect.
+        gUdp.stop();
+        gUdp.begin(UDP_DISCOVERY_PORT);
+        sendUdpBroadcast();
+        WebUi::addLog("WiFi STA recovered: " + gIpAddress);
+        DiagLog::logEvent("WIFI_RECOVERED " + gIpAddress + " rssi=" + String(WiFi.RSSI()));
+      }
+      gWasStaConnected = true;
+    } else {
+      if (gWasStaConnected) {
+        DiagLog::logEvent("WIFI_LOST");
+      }
+      gWasStaConnected = false;
+      if (now - gLastReconnectMs >= 10000) {
+        gLastReconnectMs = now;
+        Serial.println("[WiFi] STA lost — attempting reconnect...");
+        WebUi::addLog("WiFi STA lost — reconnecting");
+        WiFi.reconnect();
+      }
     }
   } else {
     StatusLed::setState(LedState::ApMode);
@@ -172,6 +207,8 @@ void setup() {
 
   StatusLed::begin();
   Storage::begin();
+  DiagLog::begin();
+  DiagLog::logEvent("BOOT rst=" + String(static_cast<int>(esp_reset_reason())) + " heap=" + String(ESP.getFreeHeap()));
   IrHandler::begin();
 
   startWiFi(gWifiMode, gIpAddress);
@@ -187,9 +224,22 @@ void setup() {
   sendUdpBroadcast();
 
   WebUi::begin(gWifiMode.c_str(), gIpAddress);
+
+  // Enable 20-second task watchdog so any hard lockup auto-recovers cleanly.
+  esp_task_wdt_config_t wdtCfg = {
+    .timeout_ms = 20000,
+    .idle_core_mask = 0,
+    .trigger_panic = true
+  };
+  if (esp_task_wdt_reconfigure(&wdtCfg) != ESP_OK) {
+    esp_task_wdt_init(&wdtCfg);
+  }
+  esp_task_wdt_add(nullptr);
+  Serial.println("[WDT] Task watchdog enabled (20s)");
 }
 
 void loop() {
+  esp_task_wdt_reset();
   WebUi::loop();
   IrHandler::loop();
   if (gOtaReady) {
@@ -197,5 +247,6 @@ void loop() {
   }
   handleUdpDiscovery();
   checkWifiHealth();
+  DiagLog::checkHeap();
   StatusLed::loop();
 }

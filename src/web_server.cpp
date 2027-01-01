@@ -1,5 +1,6 @@
 #include "web_server.h"
 #include "config.h"
+#include "diag_log.h"
 #include "ir_handler.h"
 #include "status_led.h"
 #include "storage.h"
@@ -7,9 +8,11 @@
 #include <ArduinoJson.h>
 #include <LittleFS.h>
 #include <Preferences.h>
+#include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 
 namespace {
 WebServer server(HTTP_SERVER_PORT);
@@ -40,7 +43,9 @@ const char* resetReasonString() {
 
 void sendJson(int statusCode, const JsonDocument& doc) {
   String payload;
+  payload.reserve(measureJson(doc) + 1);
   serializeJson(doc, payload);
+  server.sendHeader("Connection", "close"); // Release TCP socket immediately
   server.send(statusCode, "application/json", payload);
 }
 
@@ -91,6 +96,10 @@ void handleStatus() {
   doc["udp_port"] = UDP_DISCOVERY_PORT;
   doc["uptime_s"] = millis() / 1000;
   doc["free_heap_bytes"] = ESP.getFreeHeap();
+  doc["min_free_heap_bytes"] = ESP.getMinFreeHeap();
+  doc["last_send_ms"] = DiagLog::getLastSendMs();
+  doc["max_send_ms"] = DiagLog::getMaxSendMs();
+  doc["diag_log_enabled"] = DiagLog::isEnabled();
   doc["fs_used_bytes"] = st.usedBytes;
   doc["fs_total_bytes"] = st.totalBytes;
   doc["ir_rx_pin"] = IR_RX_PIN;
@@ -120,6 +129,37 @@ void handleReboot() {
   res["message"] = "Rebooting...";
   sendJson(200, res);
   gRestartAtMs = millis() + 400;
+}
+
+void handleGetDiag() {
+  JsonDocument doc;
+  doc["enabled"] = DiagLog::isEnabled();
+  doc["reset_reason"] = resetReasonString();
+  doc["min_free_heap_bytes"] = ESP.getMinFreeHeap();
+  doc["last_send_ms"] = DiagLog::getLastSendMs();
+  doc["max_send_ms"] = DiagLog::getMaxSendMs();
+  doc["log"] = DiagLog::readLog();
+  sendJson(200, doc);
+}
+
+void handleSetDiag() {
+  JsonDocument req;
+  if (!parseRequestJson(req) || !req["enabled"].is<bool>()) {
+    sendError(400, "invalid_json_expected_enabled_bool");
+    return;
+  }
+  if (!DiagLog::setEnabled(req["enabled"].as<bool>())) {
+    sendError(500, "nvs_save_failed");
+    return;
+  }
+  handleGetDiag();
+}
+
+void handleClearDiag() {
+  DiagLog::clearLog();
+  JsonDocument res;
+  res["ok"] = true;
+  sendJson(200, res);
 }
 
 void handleGetLed() {
@@ -332,6 +372,7 @@ void handleSend() {
   }
 
   StatusLed::flashTx();
+  const uint32_t t0 = millis();
   String mode;
   if (!IrHandler::send(frame, mode)) {
     JsonDocument err;
@@ -340,6 +381,7 @@ void handleSend() {
     sendJson(500, err);
     return;
   }
+  DiagLog::recordSendDuration(millis() - t0);
 
   JsonDocument res;
   res["sent"] = true;
@@ -522,6 +564,61 @@ void handleOptions() {
   server.send(204);
 }
 
+bool gHttpOtaFailed = false;
+String gHttpOtaError = "";
+
+void handleHttpOtaUpload() {
+  HTTPUpload& upload = server.upload();
+  esp_task_wdt_reset();
+
+  if (upload.status == UPLOAD_FILE_START) {
+    gHttpOtaFailed = false;
+    gHttpOtaError = "";
+    StatusLed::setState(LedState::OtaUpdating);
+    StatusLed::loop(); // Set steady solid Purple once
+    WebUi::addLog("HTTP OTA started: " + upload.filename);
+    DiagLog::logEvent("HTTP_OTA_START");
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) {
+      gHttpOtaFailed = true;
+      gHttpOtaError = Update.errorString();
+    }
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (!gHttpOtaFailed && Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
+      gHttpOtaFailed = true;
+      gHttpOtaError = Update.errorString();
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (!gHttpOtaFailed && Update.end(true)) {
+      WebUi::addLog("HTTP OTA OK — rebooting");
+      DiagLog::logEvent("HTTP_OTA_OK");
+    } else {
+      gHttpOtaFailed = true;
+      if (gHttpOtaError.length() == 0) gHttpOtaError = Update.errorString();
+      WebUi::addLog("HTTP OTA failed: " + gHttpOtaError);
+      DiagLog::logEvent("HTTP_OTA_ERR " + gHttpOtaError);
+      StatusLed::setState(gWifiMode == "STA" ? LedState::StaConnected : LedState::ApMode);
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+    gHttpOtaFailed = true;
+    gHttpOtaError = "aborted";
+    DiagLog::logEvent("HTTP_OTA_ABORTED");
+    StatusLed::setState(gWifiMode == "STA" ? LedState::StaConnected : LedState::ApMode);
+  }
+}
+
+void handleHttpOtaComplete() {
+  if (gHttpOtaFailed) {
+    sendError(500, "ota_failed", gHttpOtaError.c_str());
+    return;
+  }
+  JsonDocument res;
+  res["ok"] = true;
+  res["message"] = "HTTP OTA succeeded. Rebooting...";
+  sendJson(200, res);
+  gRestartAtMs = millis() + 600;
+}
+
 } // namespace
 
 namespace WebUi {
@@ -549,6 +646,9 @@ void begin(const char* wifiMode, const String& ipAddress) {
   server.on("/", HTTP_GET, handleRoot);
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/logs", HTTP_GET, handleLogs);
+  server.on("/api/diag", HTTP_GET, handleGetDiag);
+  server.on("/api/diag", HTTP_POST, handleSetDiag);
+  server.on("/api/diag", HTTP_DELETE, handleClearDiag);
   server.on("/api/reboot", HTTP_POST, handleReboot);
   server.on("/api/led", HTTP_GET, handleGetLed);
   server.on("/api/led", HTTP_POST, handleSetLed);
@@ -568,6 +668,7 @@ void begin(const char* wifiMode, const String& ipAddress) {
   server.on("/api/wifi/scan", HTTP_GET, handleWifiScan);
   server.on("/api/wifi", HTTP_POST, handleWifiSave);
   server.on("/api/wifi", HTTP_DELETE, handleWifiReset);
+  server.on("/api/update", HTTP_POST, handleHttpOtaComplete, handleHttpOtaUpload);
   server.onNotFound([]() {
     if (server.method() == HTTP_OPTIONS) {
       handleOptions();

@@ -12,10 +12,20 @@ uint32_t gTxFlashUntilMs = 0;
 uint32_t gLastUpdateMs = 0;
 
 void writeRgb(uint8_t r, uint8_t g, uint8_t b, float scale) {
+  static uint8_t lastR = 255, lastG = 255, lastB = 255;
+  static bool initialized = false;
   const uint8_t rs = static_cast<uint8_t>(r * scale);
   const uint8_t gs = static_cast<uint8_t>(g * scale);
   const uint8_t bs = static_cast<uint8_t>(b * scale);
-  neopixelWrite(STATUS_LED_PIN, rs, gs, bs);
+  // Avoid hammering RMT/interrupts when the color hasn't changed (e.g., steady or off).
+  if (initialized && rs == lastR && gs == lastG && bs == lastB) {
+    return;
+  }
+  initialized = true;
+  lastR = rs;
+  lastG = gs;
+  lastB = bs;
+  rgbLedWrite(STATUS_LED_PIN, rs, gs, bs);
 }
 
 void baseColor(LedState st, uint8_t& r, uint8_t& g, uint8_t& b) {
@@ -94,7 +104,7 @@ bool setConfig(bool enabled, uint8_t brightness, const String& style) {
 
 void loop() {
   const uint32_t now = millis();
-  if (now - gLastUpdateMs < 33) {
+  if (now - gLastUpdateMs < 50) { // ~20 Hz max refresh — gentler on RMT & Wi-Fi
     return;
   }
   gLastUpdateMs = now;
@@ -114,8 +124,13 @@ void loop() {
   baseColor(gState, r, g, b);
 
   const bool forcePulse = (gState == LedState::StaLost ||
-                           gState == LedState::Capturing ||
-                           gState == LedState::OtaUpdating);
+                           gState == LedState::Capturing);
+
+  // During OTA, hold steady solid Purple (written ONCE — zero RMT/interrupt noise during flash writes).
+  if (gState == LedState::OtaUpdating) {
+    writeRgb(r, g, b, maxScale);
+    return;
+  }
 
   if (gCfg.style == "steady" && !forcePulse) {
     writeRgb(r, g, b, maxScale);

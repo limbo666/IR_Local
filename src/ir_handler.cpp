@@ -4,6 +4,7 @@
 #include <IRrecv.h>
 #include <IRsend.h>
 #include <IRutils.h>
+#include <esp_task_wdt.h>
 
 namespace {
 IRrecv irRecv(IR_RX_PIN, IR_CAPTURE_BUFFER_SIZE, IR_CAPTURE_TIMEOUT_MS, true);
@@ -82,6 +83,7 @@ bool capture(uint32_t timeoutMs, IrSignalFrame& outFrame) {
 
   const uint32_t start = millis();
   while (millis() - start < timeoutMs) {
+    esp_task_wdt_reset();
     if (irRecv.decode(&results)) {
       // Ignore NEC/standard repeat frames (0xFFFFFFFF / 0-bit) when a key is held.
       if (results.repeat || results.bits == 0 || results.value == kRepeat) {
