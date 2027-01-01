@@ -18,6 +18,17 @@ Accessible from any phone, tablet, or desktop browser at **`http://ir.local/`**,
 
 ---
 
+## Why IR_Local?
+
+- **Local-First & Fast:** Runs 100% on your ESP32 (`http://ir.local/`) — no cloud, no account, no internet required. RAM-cached lookups keep commands snappy (**~157 ms** end-to-end).
+- **Automation-Ready API:** Trigger any button from **Home Assistant**, `curl`, PowerShell, Python, Node-RED, Stream Deck, or phone Shortcuts in one URL (`GET`/`POST /api/trigger?button=power&device=dev-tv&repeat=1`).
+- **UDP Auto-Discovery (Port `4210`):** Finds the device IP, hostname, MAC, and RSSI automatically on the LAN — even when mDNS `.local` isn't available.
+- **Deep Customization:** Unlimited devices, **per-device color themes** (7 accent colors), 3 base themes (`Charcoal Dark`, `OLED Black`, `Steel Slate`), toggleable Color Row & 2 custom extra buttons, persisted `0–9` numpad, and a software-configurable **WS2812 status LED** (`on/off`, `breath`/`steady`, brightness).
+- **Effortless Learning & Editing:** Edit button names, remote slots, and **IR repeat counts** inline without deleting; **Quick-Learn Wizard** for fast setup; automatic **TSOP1730 NEC bit-period recovery**.
+- **Set-It-and-Forget-It Maintenance:** Wireless **`ArduinoOTA`** updates, NVS-protected Wi-Fi & LED settings, 15 s STA → SoftAP fallback, reset-reason diagnostics, ring-buffer logs, remote reboot, and 1-click JSON backup/restore.
+
+---
+
 ## Web Interface
 
 | Remote Tab | Signals Tab |
