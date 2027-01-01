@@ -21,26 +21,50 @@ bool gReachable = false;
 bool gPingInFlight = false;
 esp_ping_handle_t gPingHandle = nullptr;
 
+// Thread-safe flags written ONLY from the esp_ping callback task.
+// All cleanup, logging, LED, and Wi-Fi actions run safely on the main loop() thread.
+volatile bool gPingDone = false;
+volatile bool gPingSucceeded = false;
+
 void onPingSuccess(esp_ping_handle_t hdl, void* args) {
-  gLastReplyMs = millis();
-  if (!gReachable || gFailCount > 0) {
-    WebUi::addLog("LAN reachability OK");
-  }
-  gFailCount = 0;
-  gReachable = true;
+  (void)hdl; (void)args;
+  gPingSucceeded = true;
 }
 
 void onPingTimeout(esp_ping_handle_t hdl, void* args) {
+  (void)hdl; (void)args;
+  gPingSucceeded = false;
+}
+
+void onPingEnd(esp_ping_handle_t hdl, void* args) {
+  (void)hdl; (void)args;
+  gPingDone = true;
+}
+
+void finishPendingPing() {
+  if (!gPingDone) return;
+  gPingDone = false;
+
+  if (gPingHandle != nullptr) {
+    esp_ping_delete_session(gPingHandle);
+    gPingHandle = nullptr;
+  }
+  gPingInFlight = false;
+
+  if (gPingSucceeded) {
+    gLastReplyMs = millis();
+    if (!gReachable || gFailCount > 0) {
+      WebUi::addLog("LAN reachability OK");
+    }
+    gFailCount = 0;
+    gReachable = true;
+    return;
+  }
+
   gFailCount++;
   Serial.printf("[NetWatch] Gateway ping timeout (%lu/%lu)\n",
                 static_cast<unsigned long>(gFailCount),
                 static_cast<unsigned long>(FAIL_REBOOT));
-}
-
-void onPingEnd(esp_ping_handle_t hdl, void* args) {
-  esp_ping_delete_session(hdl);
-  gPingHandle = nullptr;
-  gPingInFlight = false;
 
   if (gFailCount >= FAIL_RECONNECT) {
     gReachable = false;
@@ -84,6 +108,9 @@ void startGatewayPing() {
   cbs.on_ping_timeout = onPingTimeout;
   cbs.on_ping_end = onPingEnd;
 
+  gPingDone = false;
+  gPingSucceeded = false;
+
   if (esp_ping_new_session(&cfg, &cbs, &gPingHandle) == ESP_OK) {
     gPingInFlight = true;
     if (esp_ping_start(gPingHandle) != ESP_OK) {
@@ -124,6 +151,9 @@ uint32_t getLastReplyMs() {
 }
 
 void loop(bool isStaMode, bool otaActive) {
+  // Always drain completed ping results on the main loop() thread first.
+  finishPendingPing();
+
   if (!isStaMode || otaActive) {
     return;
   }
