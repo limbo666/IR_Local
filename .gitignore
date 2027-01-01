@@ -20,6 +20,7 @@ devices-backup*.json
 # Internal planning & scratch notes (kept local)
 START_PROMPT.md
 docs/MASTER_PLAN.md
+docs/DIAGRAM_PROMPTS.md
 docs/references/
 
 # OS files

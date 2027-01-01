@@ -13,8 +13,7 @@ Accessible from any phone, tablet, or desktop browser at **`http://ir.local/`**,
 
 **Keywords:** `ESP32` · `IR blaster` · `IR remote` · `Wi-Fi infrared controller` · `self-hosted` · `LittleFS` · `ArduinoOTA` · `Home Assistant` · `IRremoteESP8266` · `NEC` · `WS2812` · `BS170` · `TSOP1730` · `TSOP38238` · `PlatformIO`
 
-> **Full Printable Manual:** [`docs/ESP32_IR_Remote_Reference_Guide.pdf`](docs/ESP32_IR_Remote_Reference_Guide.pdf) (schematics, screenshots, OTA guide, and automation examples)  
-> **Diagram Prompts:** [`docs/DIAGRAM_PROMPTS.md`](docs/DIAGRAM_PROMPTS.md) (ready-to-use Nano Banana prompts for breadboard, schematic, room coverage, and enclosure visuals)
+> **Full Printable Manual:** [`docs/ESP32_IR_Remote_Reference_Guide.pdf`](docs/ESP32_IR_Remote_Reference_Guide.pdf) (schematics, screenshots, OTA guide, and automation examples)
 
 ---
 
@@ -186,7 +185,6 @@ rest_command:
 | `data/index.html` | Self-contained 4-tab web interface |
 | `data/devices.example.json` | Example multi-device JSON schema |
 | `docs/ESP32_IR_Remote_Reference_Guide.pdf` | Full printable reference guide |
-| `docs/DIAGRAM_PROMPTS.md` | Nano Banana prompts for schematics, floor plans & mockups |
 | `docs/HARDWARE_TEST_GUIDE.md` | Hardware identification & bench testing guide |
 | `docs/images/` | Web UI screenshots used in this README |
 | `test_hardware/ir_rx_tx_probe/main.cpp` | Standalone Serial IR RX/TX test sketch |
