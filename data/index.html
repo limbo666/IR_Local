@@ -1,0 +1,1695 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>ESP32 IR Remote</title>
+<style>
+:root {
+  --bg: #0f131a;
+  --surface: #171d27;
+  --surface-2: #1f2735;
+  --surface-3: #2a3447;
+  --border: #2c374b;
+  --text: #eef2f7;
+  --muted: #93a1b8;
+  --accent: #3b82f6;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.45);
+  --accent-glow: rgba(59, 130, 246, 0.35);
+  --danger: #ef4444;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --radius: 14px;
+  --shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+body[data-theme="oled"] {
+  --bg: #000000;
+  --surface: #0b0d12;
+  --surface-2: #131720;
+  --surface-3: #1d2330;
+  --border: #222938;
+}
+body[data-theme="slate"] {
+  --bg: #151a24;
+  --surface: #1d2432;
+  --surface-2: #252e40;
+  --surface-3: #303c52;
+  --border: #3a4761;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: radial-gradient(circle at 50% 0%, var(--accent-soft) 0%, var(--bg) 42%);
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  min-height: 100vh;
+  transition: background-color 0.25s ease;
+}
+button, input, select { font: inherit; color: inherit; }
+.app {
+  max-width: 470px;
+  margin: 0 auto;
+  padding: 12px 14px 32px;
+}
+
+/* Header */
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.device-select {
+  flex: 1;
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  border-radius: 11px;
+  padding: 9px 12px;
+  font-weight: 700;
+  font-size: 14px;
+  outline: none;
+  box-shadow: 0 0 0 1px var(--accent-soft);
+}
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 0.12s ease, background 0.12s ease;
+}
+.dot.online { background: var(--ok); }
+.dot.demo { background: var(--warn); }
+.dot.tx { background: var(--accent); transform: scale(1.7); box-shadow: 0 0 12px var(--accent); }
+
+/* 4-Tab Nav */
+.tabs {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  padding: 4px;
+  border-radius: 12px;
+  margin-bottom: 14px;
+}
+.tab-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  padding: 8px 4px;
+  border-radius: 9px;
+  font-weight: 700;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.tab-btn.active {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--text);
+}
+
+.view { display: none; }
+.view.active { display: block; }
+
+/* Remote Shell */
+.remote-shell {
+  background: linear-gradient(180deg, var(--surface) 0%, var(--bg) 100%);
+  border: 1px solid var(--accent-border);
+  border-radius: 30px;
+  padding: 18px 16px 20px;
+  box-shadow: var(--shadow), 0 0 28px -12px var(--accent-glow);
+}
+.remote-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.device-dot-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.accent-pip {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.row-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
+.row-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px; }
+.row-5 { display: grid; grid-template-columns: repeat(5, 1fr); gap: 7px; margin-bottom: 12px; }
+.row-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+
+.r-btn {
+  position: relative;
+  border: 1px solid var(--border);
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  color: var(--text);
+  border-radius: 14px;
+  height: 54px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  transition: transform 0.08s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+  user-select: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+}
+.r-btn svg {
+  width: 22px;
+  height: 22px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.r-btn.compact svg { width: 19px; height: 19px; }
+.r-btn:active { transform: scale(0.94); }
+.r-btn .sub { font-size: 10px; color: var(--muted); font-weight: 600; letter-spacing: 0.02em; }
+
+.r-btn.power {
+  background: linear-gradient(180deg, rgba(239, 68, 68, 0.32) 0%, rgba(185, 28, 28, 0.2) 100%);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fee2e2;
+}
+.r-btn.power .sub { color: #fecaca; }
+
+.r-btn.color-red    { background: linear-gradient(180deg, rgba(239,68,68,0.34), rgba(153,27,27,0.22)); border-color: rgba(239,68,68,0.55); color: #fecaca; height: 42px; }
+.r-btn.color-green  { background: linear-gradient(180deg, rgba(34,197,94,0.32), rgba(22,101,52,0.22)); border-color: rgba(34,197,94,0.55); color: #bbf7d0; height: 42px; }
+.r-btn.color-yellow { background: linear-gradient(180deg, rgba(234,179,8,0.32), rgba(133,77,14,0.22)); border-color: rgba(234,179,8,0.55); color: #fef08a; height: 42px; }
+.r-btn.color-blue   { background: linear-gradient(180deg, rgba(59,130,246,0.34), rgba(30,64,175,0.22)); border-color: rgba(59,130,246,0.55); color: #bfdbfe; height: 42px; }
+.r-btn.extra-btn {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  height: 44px;
+}
+
+.r-btn.unmapped { opacity: 0.38; border-style: dashed; }
+.r-btn.sent {
+  border-color: var(--accent) !important;
+  box-shadow: 0 0 0 2px var(--accent-glow), 0 0 14px var(--accent-glow);
+}
+
+/* Rockers + D-Pad */
+.main-controls {
+  display: grid;
+  grid-template-columns: 78px 1fr 78px;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 14px;
+}
+.rocker {
+  display: flex;
+  flex-direction: column;
+  background: linear-gradient(180deg, var(--surface-3) 0%, var(--surface-2) 100%);
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+}
+.rocker .r-btn {
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  height: 60px;
+}
+.rocker-label {
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: var(--accent);
+  padding: 4px 0;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  background: rgba(0, 0, 0, 0.22);
+}
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 54px);
+  gap: 6px;
+}
+.dpad .r-btn { height: 54px; border-radius: 15px; }
+.dpad .ok-btn {
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-soft) 0%, var(--surface-3) 100%);
+  border-color: var(--accent-border);
+  font-weight: 800;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+}
+.dpad-spacer { pointer-events: none; }
+
+.section-label {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 12px 0 7px;
+}
+.custom-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.numpad-toggle {
+  width: 100%;
+  background: transparent;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  border-radius: 11px;
+  padding: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.numpad { display: none; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+.numpad.open { display: grid; }
+.numpad .r-btn { height: 48px; font-size: 16px; }
+
+/* Cards / Forms */
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+  margin-bottom: 12px;
+}
+.card h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.field { margin-bottom: 10px; }
+.field label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.hint { font-size: 11px; color: var(--muted); line-height: 1.45; margin-top: 4px; }
+.input, .select {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+  outline: none;
+}
+.input:focus, .select:focus { border-color: var(--accent); }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  flex: 1;
+  min-width: 82px;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.danger { background: rgba(239,68,68,0.14); border-color: rgba(239,68,68,0.42); color: #fecaca; }
+.btn.sm { padding: 5px 9px; font-size: 11px; min-width: 0; flex: 0 0 auto; border-radius: 8px; }
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.capture-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 11px;
+  margin-top: 10px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+.badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+  background: var(--surface-3);
+  color: var(--text);
+}
+.badge.ok { background: rgba(34,197,94,0.18); color: #86efac; }
+.badge.warn { background: rgba(245,158,11,0.2); color: #fde68a; }
+.badge.err { background: rgba(239,68,68,0.2); color: #fca5a5; }
+.badge.accent { background: var(--accent-soft); color: var(--text); border: 1px solid var(--accent-border); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+.sig-list { display: flex; flex-direction: column; gap: 7px; margin-top: 8px; }
+.sig-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+}
+.sig-meta { min-width: 0; flex: 1; }
+.sig-name { font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.sig-sub { font-size: 11px; color: var(--muted); }
+.sig-actions { display: flex; gap: 4px; flex-shrink: 0; }
+
+/* Settings Rows */
+.toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.05);
+  font-size: 13px;
+}
+.toggle-row:last-child { border-bottom: none; }
+.swatches { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.swatch.active { border-color: #fff; transform: scale(1.12); }
+
+/* Diagnostics */
+.diag-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
+.diag-item { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; }
+.diag-item .k { color: var(--muted); font-size: 10px; text-transform: uppercase; font-weight: 800; }
+.diag-item .v { font-weight: 700; margin-top: 2px; word-break: break-all; }
+.bar-wrap { height: 7px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); margin-top: 8px; }
+.bar-fill { height: 100%; background: var(--accent); width: 0%; transition: width 0.25s ease; }
+.log-box {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  font-size: 11px;
+  color: var(--muted);
+  max-height: 180px;
+  overflow-y: auto;
+}
+.log-box div { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 60;
+}
+.modal-backdrop.open { display: flex; }
+.modal {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border: 1px solid var(--accent-border);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: var(--shadow);
+}
+.modal h3 { margin: 0 0 12px; font-size: 15px; }
+
+.toast {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%) translateY(20px);
+  background: #1f2937;
+  border: 1px solid var(--accent-border);
+  color: #f9fafb;
+  padding: 9px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+  z-index: 70;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body data-theme="charcoal">
+<div class="app">
+  <div class="topbar">
+    <select id="deviceSelect" class="device-select" aria-label="Select device"></select>
+    <div class="status-pill">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Connecting</span>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" data-tab="remote">Remote</button>
+    <button class="tab-btn" data-tab="signals">Signals</button>
+    <button class="tab-btn" data-tab="settings">Settings</button>
+    <button class="tab-btn" data-tab="system">System</button>
+  </div>
+
+  <!-- TAB 1: REMOTE -->
+  <section id="view-remote" class="view active">
+    <div class="remote-shell">
+      <div class="remote-header">
+        <span class="device-dot-label"><span class="accent-pip"></span><span id="activeDeviceLabel">Remote</span></span>
+        <span id="mappedCount">0 buttons</span>
+      </div>
+
+      <div class="row-3">
+        <button class="r-btn power" data-role="power" data-label="Power">
+          <svg viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/></svg>
+          <span class="sub">Power</span>
+        </button>
+        <button class="r-btn" data-role="input" data-label="Input">
+          <svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 12h8"/><path d="m13 9 3 3-3 3"/></svg>
+          <span class="sub">Input</span>
+        </button>
+        <button class="r-btn" data-role="mute" data-label="Mute">
+          <svg viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></svg>
+          <span class="sub">Mute</span>
+        </button>
+      </div>
+
+      <div class="main-controls">
+        <div class="rocker">
+          <button class="r-btn" data-role="vol_up" data-label="Volume Up">
+            <svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+          </button>
+          <div class="rocker-label">VOL</div>
+          <button class="r-btn" data-role="vol_down" data-label="Volume Down">
+            <svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg>
+          </button>
+        </div>
+
+        <div class="dpad">
+          <div class="dpad-spacer"></div>
+          <button class="r-btn" data-role="nav_up" data-label="Up">
+            <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+          </button>
+          <div class="dpad-spacer"></div>
+          <button class="r-btn" data-role="nav_left" data-label="Left">
+            <svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <button class="r-btn ok-btn" data-role="ok" data-label="OK">OK</button>
+          <button class="r-btn" data-role="nav_right" data-label="Right">
+            <svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+          <div class="dpad-spacer"></div>
+          <button class="r-btn" data-role="nav_down" data-label="Down">
+            <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+          <div class="dpad-spacer"></div>
+        </div>
+
+        <div class="rocker">
+          <button class="r-btn" data-role="ch_up" data-label="Channel Up">
+            <svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg>
+          </button>
+          <div class="rocker-label">CH</div>
+          <button class="r-btn" data-role="ch_down" data-label="Channel Down">
+            <svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="row-5">
+        <button class="r-btn compact" data-role="back" data-label="Back">
+          <svg viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+          <span class="sub">Back</span>
+        </button>
+        <button class="r-btn compact" data-role="home" data-label="Home">
+          <svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7"/><path d="M5 10v10h14V10"/></svg>
+          <span class="sub">Home</span>
+        </button>
+        <button class="r-btn compact" data-role="menu" data-label="Menu">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M4 12h16"/><path d="M4 17h16"/></svg>
+          <span class="sub">Menu</span>
+        </button>
+        <button class="r-btn compact" data-role="info" data-label="Info">
+          <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          <span class="sub">Info</span>
+        </button>
+        <button class="r-btn compact" data-role="exit" data-label="Exit">
+          <svg viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+          <span class="sub">Exit</span>
+        </button>
+      </div>
+
+      <div class="row-4" id="colorRow" style="display:none;">
+        <button class="r-btn color-red" data-role="color_red" data-label="Red">Red</button>
+        <button class="r-btn color-green" data-role="color_green" data-label="Green">Green</button>
+        <button class="r-btn color-yellow" data-role="color_yellow" data-label="Yellow">Yellow</button>
+        <button class="r-btn color-blue" data-role="color_blue" data-label="Blue">Blue</button>
+      </div>
+
+      <div class="row-2" id="extraRow" style="display:none;">
+        <button class="r-btn extra-btn" id="btnExtra1" data-role="extra_1" data-label="Extra 1">Extra 1</button>
+        <button class="r-btn extra-btn" id="btnExtra2" data-role="extra_2" data-label="Extra 2">Extra 2</button>
+      </div>
+
+      <div id="customSection" style="display:none;">
+        <div class="section-label">Custom Buttons</div>
+        <div class="custom-grid" id="customGrid"></div>
+      </div>
+
+      <button class="numpad-toggle" id="numpadToggle">Show Number Pad (0–9)</button>
+      <div class="numpad" id="numpadGrid">
+        <button class="r-btn" data-role="num_1" data-label="1">1</button>
+        <button class="r-btn" data-role="num_2" data-label="2">2</button>
+        <button class="r-btn" data-role="num_3" data-label="3">3</button>
+        <button class="r-btn" data-role="num_4" data-label="4">4</button>
+        <button class="r-btn" data-role="num_5" data-label="5">5</button>
+        <button class="r-btn" data-role="num_6" data-label="6">6</button>
+        <button class="r-btn" data-role="num_7" data-label="7">7</button>
+        <button class="r-btn" data-role="num_8" data-label="8">8</button>
+        <button class="r-btn" data-role="num_9" data-label="9">9</button>
+        <div class="dpad-spacer"></div>
+        <button class="r-btn" data-role="num_0" data-label="0">0</button>
+        <div class="dpad-spacer"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TAB 2: SIGNALS -->
+  <section id="view-signals" class="view">
+    <div class="card">
+      <h3>
+        <span>Capture IR Signal</span>
+        <span class="badge" id="captureBadge">IDLE</span>
+      </h3>
+      <div class="field">
+        <label for="capRole">Button Slot on Remote</label>
+        <select id="capRole" class="select"></select>
+        <div class="hint">Built-in slots bind directly to that button on the <strong>Remote</strong> pad. Choose <strong>Custom</strong> to add an extra button below.</div>
+      </div>
+      <div class="field">
+        <label for="capName">Button Name (label in list &amp; custom pad)</label>
+        <input id="capName" class="input" type="text" placeholder="e.g., Power, Volume Up, Netflix">
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnCapture">Start Capture (6s)</button>
+        <button class="btn" id="btnTestCapture" disabled>Test Send</button>
+        <button class="btn" id="btnSaveCapture" disabled>Save</button>
+      </div>
+      <div class="capture-box" id="captureResult">
+        Point your physical remote at the IR receiver and click <strong>Start Capture</strong>.
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>Saved Signals</span>
+        <span class="badge accent" id="sigCountBadge">0</span>
+      </h3>
+      <input id="sigSearch" class="input" type="search" placeholder="Search by name, slot, or hex...">
+      <div class="sig-list" id="sigList"></div>
+    </div>
+  </section>
+
+  <!-- TAB 3: SETTINGS -->
+  <section id="view-settings" class="view">
+    <div class="card">
+      <h3>
+        <span>Quick-Learn Mode</span>
+        <span class="badge" id="qlBadge">OFF</span>
+      </h3>
+      <div class="hint" style="margin-top:0; margin-bottom:10px;">
+        Walk through unmapped remote slots one by one so you can program a new device quickly without clicking each button manually.
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnQlStart">Start Quick-Learn</button>
+        <button class="btn" id="btnQlSkip" disabled>Skip</button>
+        <button class="btn danger" id="btnQlStop" disabled>Stop</button>
+      </div>
+      <div class="capture-box" id="qlBox" style="display:none;"></div>
+    </div>
+
+    <div class="card">
+      <h3><span>Appearance &amp; Per-Device Color</span></h3>
+      <div class="field">
+        <label for="themeSelect">Base Theme</label>
+        <select id="themeSelect" class="select">
+          <option value="charcoal">Charcoal Dark</option>
+          <option value="oled">OLED Black</option>
+          <option value="slate">Steel Slate</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Accent Color for <strong id="accentDevName">Current Device</strong></label>
+        <div class="swatches" id="accentSwatches"></div>
+        <div class="hint">Each device remembers its own accent color so you can tell instantly which device is selected.</div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3><span>Optional Remote Buttons</span></h3>
+      <div class="toggle-row">
+        <span>Show Color Row (Red / Green / Yellow / Blue)</span>
+        <input type="checkbox" id="optColorRow">
+      </div>
+      <div class="toggle-row">
+        <span>Show Extra Button 1</span>
+        <input type="checkbox" id="optExtra1">
+      </div>
+      <div class="field" id="extra1LabelWrap" style="display:none;">
+        <input id="optExtra1Label" class="input" type="text" placeholder="Extra 1 label (e.g., Netflix)">
+      </div>
+      <div class="toggle-row">
+        <span>Show Extra Button 2</span>
+        <input type="checkbox" id="optExtra2">
+      </div>
+      <div class="field" id="extra2LabelWrap" style="display:none;">
+        <input id="optExtra2Label" class="input" type="text" placeholder="Extra 2 label (e.g., HDMI 1)">
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>Wi-Fi Setup (AP &harr; STA)</span>
+        <span class="badge" id="wifiModeBadge">AP</span>
+      </h3>
+      <div class="field" style="display:flex; gap:8px;">
+        <select id="wifiScanSelect" class="select">
+          <option value="">Click Scan to find networks...</option>
+        </select>
+        <button class="btn sm" id="btnWifiScan">Scan</button>
+      </div>
+      <div class="field">
+        <label for="wifiSsid">Network Name (SSID)</label>
+        <input id="wifiSsid" class="input" type="text" placeholder="Your home Wi-Fi SSID">
+      </div>
+      <div class="field">
+        <label for="wifiPass">Password</label>
+        <input id="wifiPass" class="input" type="password" placeholder="Wi-Fi password">
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnWifiSave">Save &amp; Connect</button>
+        <button class="btn danger" id="btnWifiReset">Reset to AP</button>
+      </div>
+      <div class="hint">Stored in NVS flash (survives firmware &amp; UI updates). Falls back to SoftAP <strong>ESP32_IR_Remote</strong> if unreachable.</div>
+    </div>
+
+    <div class="card">
+      <h3>
+        <span>Status LED (WS2812 &middot; GPIO 13)</span>
+        <span class="badge" id="ledBadge">ON</span>
+      </h3>
+      <div class="toggle-row">
+        <span>Enable Status LED</span>
+        <input type="checkbox" id="ledEnabled" checked>
+      </div>
+      <div class="field" style="margin-top:8px;">
+        <label for="ledStyle">Animation Style</label>
+        <select id="ledStyle" class="select">
+          <option value="breath">Breath (smooth pulse)</option>
+          <option value="steady">Steady</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="ledBrightness">Brightness: <strong id="ledBriVal">64</strong> / 255</label>
+        <input id="ledBrightness" type="range" min="5" max="255" value="64" style="width:100%;">
+      </div>
+      <div class="btn-row">
+        <button class="btn primary" id="btnLedSave">Save LED Settings</button>
+      </div>
+      <div class="hint">Green = STA connected &middot; Red = STA lost &middot; Blue = AP mode &middot; Amber = Capturing &middot; Cyan = TX &middot; Purple = OTA. Stored in NVS.</div>
+    </div>
+
+    <div class="card">
+      <h3><span>Devices &amp; Backup</span></h3>
+      <div class="field" style="display:flex; gap:8px;">
+        <input id="newDevName" class="input" type="text" placeholder="Add device (e.g., Soundbar, AC)">
+        <button class="btn sm primary" id="btnAddDevice">Add</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btnExport">Export JSON</button>
+        <button class="btn" id="btnImport">Import JSON</button>
+        <button class="btn danger" id="btnDeleteDevice">Delete Device</button>
+      </div>
+      <input type="file" id="importFile" accept="application/json" style="display:none;">
+    </div>
+  </section>
+
+  <!-- TAB 4: SYSTEM -->
+  <section id="view-system" class="view">
+    <div class="card">
+      <h3>
+        <span>Hardware &amp; Network Diagnostics</span>
+        <button class="btn sm" id="btnRefreshStatus">Refresh</button>
+      </h3>
+      <div class="diag-grid" id="diagGrid"></div>
+      <div class="bar-wrap"><div class="bar-fill" id="fsBar"></div></div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn" id="btnLoadDeviceLogs">Load ESP Logs</button>
+        <button class="btn danger" id="btnRemoteReboot">Reboot ESP32</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3><span>External Trigger API</span></h3>
+      <div class="hint mono" style="margin-top:0; word-break:break-all;">
+        GET http://ir.local/api/trigger?button=power<br>
+        GET http://ir.local/api/trigger?device=dev-tv&amp;button=vol_up&amp;repeat=1
+      </div>
+    </div>
+    <div class="card">
+      <h3><span>Activity Log</span></h3>
+      <div class="log-box mono" id="activityLog"></div>
+    </div>
+  </section>
+</div>
+
+<!-- EDIT SIGNAL MODAL -->
+<div class="modal-backdrop" id="editModal">
+  <div class="modal">
+    <h3>Edit Signal</h3>
+    <div class="field">
+      <label for="editName">Button Name</label>
+      <input id="editName" class="input" type="text">
+    </div>
+    <div class="field">
+      <label for="editRole">Button Slot on Remote</label>
+      <select id="editRole" class="select"></select>
+    </div>
+    <div class="field">
+      <label for="editRepeat">IR Repeat Count (0 = single press, 1–2 for stubborn TVs)</label>
+      <input id="editRepeat" class="input" type="number" min="0" max="5" value="0">
+    </div>
+    <div class="btn-row">
+      <button class="btn" id="btnEditCancel">Cancel</button>
+      <button class="btn primary" id="btnEditSave">Save Changes</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const DEMO_KEY = 'esp32_ir_remote_demo_v2';
+  const PREFS_KEY = 'esp32_ir_remote_prefs_v1';
+
+  const ACCENTS = [
+    { id: 'blue',   hex: '#3b82f6', label: 'Blue' },
+    { id: 'red',    hex: '#ef4444', label: 'Red' },
+    { id: 'green',  hex: '#10b981', label: 'Green' },
+    { id: 'amber',  hex: '#f59e0b', label: 'Amber' },
+    { id: 'purple', hex: '#a855f7', label: 'Purple' },
+    { id: 'cyan',   hex: '#06b6d4', label: 'Cyan' },
+    { id: 'pink',   hex: '#ec4899', label: 'Pink' }
+  ];
+
+  const ROLES = [
+    ['custom', 'Custom / Extra Button'],
+    ['power', 'Power'],
+    ['input', 'Input / Source'],
+    ['mute', 'Mute'],
+    ['vol_up', 'Volume Up'],
+    ['vol_down', 'Volume Down'],
+    ['ch_up', 'Channel Up'],
+    ['ch_down', 'Channel Down'],
+    ['nav_up', 'Up'],
+    ['nav_down', 'Down'],
+    ['nav_left', 'Left'],
+    ['nav_right', 'Right'],
+    ['ok', 'OK'],
+    ['back', 'Back'],
+    ['home', 'Home'],
+    ['menu', 'Menu'],
+    ['info', 'Info'],
+    ['exit', 'Exit'],
+    ['color_red', 'Red'],
+    ['color_green', 'Green'],
+    ['color_yellow', 'Yellow'],
+    ['color_blue', 'Blue'],
+    ['extra_1', 'Extra 1'],
+    ['extra_2', 'Extra 2'],
+    ['num_1', '1'], ['num_2', '2'], ['num_3', '3'],
+    ['num_4', '4'], ['num_5', '5'], ['num_6', '6'],
+    ['num_7', '7'], ['num_8', '8'], ['num_9', '9'], ['num_0', '0']
+  ];
+
+  const DEFAULT_DEMO = {
+    version: 1,
+    activeDeviceId: 'dev-tv',
+    devices: [
+      {
+        id: 'dev-tv', name: 'Living Room TV', type: 'tv', icon: 'tv',
+        signals: [
+          { id: 'sig-power', name: 'Power', role: 'power', protocol: 'NEC', hex: '0x20DF10EF', bits: 32, freqKhz: 38, repeat: 0, raw: [] },
+          { id: 'sig-mute', name: 'Mute', role: 'mute', protocol: 'NEC', hex: '0x20DF906F', bits: 32, freqKhz: 38, repeat: 0, raw: [] }
+        ]
+      },
+      { id: 'dev-soundbar', name: 'Soundbar (Demo)', type: 'audio', icon: 'speaker', signals: [] }
+    ]
+  };
+
+  let prefs = loadPrefs();
+  let demoMode = false;
+  let state = { version: 1, activeDeviceId: 'dev-tv', devices: [] };
+  let sysStatus = null;
+  let pendingCapture = null;
+  let editingSignalId = null;
+  let qlQueue = [];
+  let qlActive = false;
+  const logs = [];
+
+  const $ = (id) => document.getElementById(id);
+
+  function loadPrefs() {
+    try {
+      const p = JSON.parse(localStorage.getItem(PREFS_KEY));
+      if (p && typeof p === 'object') {
+        return {
+          theme: p.theme || 'charcoal',
+          numpadOpen: !!p.numpadOpen,
+          showColors: !!p.showColors,
+          showExtra1: !!p.showExtra1,
+          extra1Label: p.extra1Label || 'Extra 1',
+          showExtra2: !!p.showExtra2,
+          extra2Label: p.extra2Label || 'Extra 2',
+          deviceAccents: p.deviceAccents || {}
+        };
+      }
+    } catch (_) {}
+    return {
+      theme: 'charcoal',
+      numpadOpen: false,
+      showColors: false,
+      showExtra1: false,
+      extra1Label: 'Extra 1',
+      showExtra2: false,
+      extra2Label: 'Extra 2',
+      deviceAccents: {}
+    };
+  }
+
+  function savePrefs() {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+  }
+
+  function hexToRgba(hex, a) {
+    const h = hex.replace('#', '');
+    const r = parseInt(h.substring(0, 2), 16);
+    const g = parseInt(h.substring(2, 4), 16);
+    const b = parseInt(h.substring(4, 6), 16);
+    return `rgba(${r},${g},${b},${a})`;
+  }
+
+  function getDeviceAccent(devId) {
+    const fallbackPalette = ['blue', 'green', 'amber', 'purple', 'red', 'cyan', 'pink'];
+    const idx = Math.max(0, state.devices.findIndex((d) => d.id === devId));
+    const chosenId = prefs.deviceAccents[devId] || fallbackPalette[idx % fallbackPalette.length];
+    return ACCENTS.find((a) => a.id === chosenId) || ACCENTS[0];
+  }
+
+  function applyThemeAndAccent() {
+    document.body.dataset.theme = prefs.theme;
+    const dev = activeDevice();
+    const acc = getDeviceAccent(dev ? dev.id : 'dev-tv');
+    const root = document.documentElement.style;
+    root.setProperty('--accent', acc.hex);
+    root.setProperty('--accent-soft', hexToRgba(acc.hex, 0.16));
+    root.setProperty('--accent-border', hexToRgba(acc.hex, 0.48));
+    root.setProperty('--accent-glow', hexToRgba(acc.hex, 0.36));
+
+    $('accentDevName').textContent = dev ? dev.name : 'Current Device';
+    $('themeSelect').value = prefs.theme;
+    $('accentSwatches').innerHTML = ACCENTS.map((a) =>
+      `<button class="swatch ${a.id === acc.id ? 'active' : ''}" data-accent="${a.id}" style="background:${a.hex}" title="${a.label}"></button>`
+    ).join('');
+  }
+
+  function applyOptionalButtons() {
+    $('colorRow').style.display = prefs.showColors ? 'grid' : 'none';
+    const anyExtra = prefs.showExtra1 || prefs.showExtra2;
+    $('extraRow').style.display = anyExtra ? 'grid' : 'none';
+    $('extraRow').style.gridTemplateColumns = (prefs.showExtra1 && prefs.showExtra2) ? '1fr 1fr' : '1fr';
+    $('btnExtra1').style.display = prefs.showExtra1 ? 'flex' : 'none';
+    $('btnExtra1').textContent = prefs.extra1Label || 'Extra 1';
+    $('btnExtra1').dataset.label = prefs.extra1Label || 'Extra 1';
+    $('btnExtra2').style.display = prefs.showExtra2 ? 'flex' : 'none';
+    $('btnExtra2').textContent = prefs.extra2Label || 'Extra 2';
+    $('btnExtra2').dataset.label = prefs.extra2Label || 'Extra 2';
+
+    $('optColorRow').checked = prefs.showColors;
+    $('optExtra1').checked = prefs.showExtra1;
+    $('extra1LabelWrap').style.display = prefs.showExtra1 ? 'block' : 'none';
+    $('optExtra1Label').value = prefs.extra1Label;
+    $('optExtra2').checked = prefs.showExtra2;
+    $('extra2LabelWrap').style.display = prefs.showExtra2 ? 'block' : 'none';
+    $('optExtra2Label').value = prefs.extra2Label;
+
+    $('numpadGrid').classList.toggle('open', prefs.numpadOpen);
+    $('numpadToggle').textContent = prefs.numpadOpen ? 'Hide Number Pad (0–9)' : 'Show Number Pad (0–9)';
+  }
+
+  function populateRoleSelect(el) {
+    el.innerHTML = ROLES.map(([val, label]) => `<option value="${val}">${escapeHtml(label)}</option>`).join('');
+  }
+
+  function roleLabel(role) {
+    const found = ROLES.find(([v]) => v === role);
+    return found ? found[1] : role;
+  }
+
+  function toast(msg) {
+    const el = $('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  function addLog(msg) {
+    const ts = new Date().toLocaleTimeString([], { hour12: false });
+    logs.unshift(`[${ts}] ${msg}`);
+    if (logs.length > 40) logs.pop();
+    $('activityLog').innerHTML = logs.map((l) => `<div>${escapeHtml(l)}</div>`).join('');
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function flashTxDot() {
+    const dot = $('statusDot');
+    dot.classList.add('tx');
+    setTimeout(() => dot.classList.remove('tx'), 180);
+    if (navigator.vibrate) navigator.vibrate(18);
+  }
+
+  function activeDevice() {
+    return state.devices.find((d) => d.id === state.activeDeviceId) || state.devices[0] || null;
+  }
+
+  function loadDemoData() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(DEMO_KEY));
+      if (saved && Array.isArray(saved.devices)) return saved;
+    } catch (_) {}
+    return JSON.parse(JSON.stringify(DEFAULT_DEMO));
+  }
+
+  function saveDemoData() {
+    localStorage.setItem(DEMO_KEY, JSON.stringify(state));
+  }
+
+  async function api(url, opts = {}) {
+    const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...opts });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      const err = new Error(data.error || `HTTP ${res.status}`);
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function switchTab(tab) {
+    document.querySelectorAll('.tab-btn').forEach((b) => b.classList.toggle('active', b.dataset.tab === tab));
+    ['remote', 'signals', 'settings', 'system'].forEach((t) => $(`view-${t}`).classList.toggle('active', t === tab));
+  }
+
+  async function init() {
+    populateRoleSelect($('capRole'));
+    populateRoleSelect($('editRole'));
+    applyOptionalButtons();
+
+    try {
+      sysStatus = await api('/api/status');
+      demoMode = false;
+      $('statusDot').className = 'dot online';
+      $('statusText').textContent = sysStatus.wifi_mode === 'STA' ? 'STA' : 'AP';
+      addLog(`Connected to ${sysStatus.mdns} (${sysStatus.ip})`);
+    } catch (_) {
+      demoMode = true;
+      $('statusDot').className = 'dot demo';
+      $('statusText').textContent = 'DEMO';
+      addLog('ESP32 unreachable — using local DEMO storage');
+    }
+    await refreshDevices();
+    if (!demoMode) {
+      try {
+        const led = await api('/api/led');
+        $('ledEnabled').checked = !!led.enabled;
+        $('ledStyle').value = led.style || 'breath';
+        $('ledBrightness').value = led.brightness || 64;
+        $('ledBriVal').textContent = String(led.brightness || 64);
+        $('ledBadge').textContent = led.enabled ? 'ON' : 'OFF';
+        $('ledBadge').className = led.enabled ? 'badge ok' : 'badge';
+      } catch (_) {}
+    }
+  }
+
+  async function refreshDevices() {
+    if (demoMode) {
+      state = loadDemoData();
+    } else {
+      const data = await api('/api/devices');
+      state = {
+        version: data.version || 1,
+        activeDeviceId: data.activeDeviceId || (data.devices?.[0]?.id ?? ''),
+        devices: data.devices || []
+      };
+      if (sysStatus) {
+        sysStatus.fs_used_bytes = data.fs_used_bytes;
+        sysStatus.fs_total_bytes = data.fs_total_bytes;
+      }
+    }
+    renderDeviceSelect();
+    applyThemeAndAccent();
+    renderRemote();
+    renderSignalList();
+    renderDiagnostics();
+  }
+
+  function renderDeviceSelect() {
+    const sel = $('deviceSelect');
+    if (!state.devices.length) {
+      sel.innerHTML = '<option value="">No Devices</option>';
+      $('activeDeviceLabel').textContent = 'No Device';
+      return;
+    }
+    if (!state.devices.some((d) => d.id === state.activeDeviceId)) {
+      state.activeDeviceId = state.devices[0].id;
+    }
+    sel.innerHTML = state.devices
+      .map((d) => `<option value="${escapeHtml(d.id)}" ${d.id === state.activeDeviceId ? 'selected' : ''}>${escapeHtml(d.name)}</option>`)
+      .join('');
+    const dev = activeDevice();
+    $('activeDeviceLabel').textContent = dev ? dev.name : 'Remote';
+  }
+
+  function renderRemote() {
+    const dev = activeDevice();
+    const signals = dev ? (dev.signals || []) : [];
+    const byRole = {};
+    const custom = [];
+
+    for (const s of signals) {
+      if (s.role && s.role !== 'custom') byRole[s.role] = s;
+      else custom.push(s);
+    }
+
+    document.querySelectorAll('.r-btn[data-role]').forEach((btn) => {
+      const role = btn.dataset.role;
+      const mapped = byRole[role];
+      btn.classList.toggle('unmapped', !mapped);
+      btn.dataset.sigId = mapped ? mapped.id : '';
+      btn.title = mapped ? `${mapped.name} (${mapped.protocol} ${mapped.hex})` : `${btn.dataset.label} (unmapped — tap to capture)`;
+    });
+
+    const customSec = $('customSection');
+    const customGrid = $('customGrid');
+    if (custom.length) {
+      customSec.style.display = 'block';
+      customGrid.innerHTML = custom
+        .map((s) => `<button class="r-btn" data-sig-id="${escapeHtml(s.id)}" title="${escapeHtml(s.protocol + ' ' + s.hex)}">${escapeHtml(s.name)}</button>`)
+        .join('');
+    } else {
+      customSec.style.display = 'none';
+      customGrid.innerHTML = '';
+    }
+    $('mappedCount').textContent = `${signals.length} mapped`;
+  }
+
+  function renderSignalList() {
+    const dev = activeDevice();
+    const q = $('sigSearch').value.trim().toLowerCase();
+    const signals = (dev ? dev.signals || [] : []).filter((s) =>
+      !q || (s.name || '').toLowerCase().includes(q) || (s.hex || '').toLowerCase().includes(q) || (s.role || '').toLowerCase().includes(q)
+    );
+    $('sigCountBadge').textContent = String(signals.length);
+    if (!signals.length) {
+      $('sigList').innerHTML = '<div class="sig-sub" style="padding:8px 0;">No saved signals match.</div>';
+      return;
+    }
+    $('sigList').innerHTML = signals.map((s) => `
+      <div class="sig-item">
+        <div class="sig-meta">
+          <div class="sig-name">
+            ${escapeHtml(s.name)}
+            ${s.role && s.role !== 'custom' ? `<span class="badge">${escapeHtml(roleLabel(s.role))}</span>` : '<span class="badge">Custom</span>'}
+          </div>
+          <div class="sig-sub mono">${escapeHtml(s.protocol)} &middot; ${escapeHtml(s.hex)} (${s.bits || 0}b${s.repeat ? `, r${s.repeat}` : ''})</div>
+        </div>
+        <div class="sig-actions">
+          <button class="btn sm" data-act="test" data-id="${escapeHtml(s.id)}" title="Test send">Test</button>
+          <button class="btn sm" data-act="edit" data-id="${escapeHtml(s.id)}" title="Rename / change slot">Edit</button>
+          <button class="btn sm" data-act="recap" data-id="${escapeHtml(s.id)}" title="Re-capture IR code">Re-cap</button>
+          <button class="btn sm danger" data-act="del" data-id="${escapeHtml(s.id)}" title="Delete">&times;</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  function renderDiagnostics() {
+    const s = sysStatus;
+    const grid = $('diagGrid');
+    if (demoMode || !s) {
+      grid.innerHTML = `
+        <div class="diag-item"><div class="k">Mode</div><div class="v">DEMO / LOCAL</div></div>
+        <div class="diag-item"><div class="k">Storage</div><div class="v">localStorage</div></div>
+        <div class="diag-item"><div class="k">IR RX / TX</div><div class="v">GPIO 15 / 4</div></div>
+        <div class="diag-item"><div class="k">NEC Recovery</div><div class="v">Strict (&le;72 raw)</div></div>
+      `;
+      $('fsBar').style.width = '10%';
+      $('wifiModeBadge').textContent = 'DEMO';
+      return;
+    }
+    const usedKb = Math.round((s.fs_used_bytes || 0) / 1024);
+    const totalKb = Math.max(1, Math.round((s.fs_total_bytes || 1) / 1024));
+    const pct = Math.min(100, Math.round((s.fs_used_bytes || 0) * 100 / Math.max(1, s.fs_total_bytes || 1)));
+    grid.innerHTML = `
+      <div class="diag-item"><div class="k">Wi-Fi / IP</div><div class="v">${escapeHtml(s.wifi_mode)} &middot; ${escapeHtml(s.ip)}</div></div>
+      <div class="diag-item"><div class="k">mDNS / RSSI</div><div class="v">${escapeHtml(s.mdns)} (${s.rssi} dBm)</div></div>
+      <div class="diag-item"><div class="k">Board / Pins</div><div class="v">${escapeHtml(s.board)} (RX ${s.ir_rx_pin} / TX ${s.ir_tx_pin} / LED ${s.status_led_pin || 13})</div></div>
+      <div class="diag-item"><div class="k">Free Heap / Uptime</div><div class="v">${Math.round((s.free_heap_bytes||0)/1024)} KB &middot; ${s.uptime_s}s</div></div>
+      <div class="diag-item"><div class="k">Reset / OTA</div><div class="v">${escapeHtml(s.reset_reason || 'N/A')} &middot; ${s.ota_enabled ? 'OTA Ready' : 'No OTA'}</div></div>
+      <div class="diag-item"><div class="k">UDP Discovery</div><div class="v">Port ${s.udp_port || 4210}</div></div>
+      <div class="diag-item" style="grid-column: span 2;"><div class="k">LittleFS Storage</div><div class="v">${usedKb} / ${totalKb} KB (${pct}%)</div></div>
+    `;
+    $('fsBar').style.width = `${pct}%`;
+    $('wifiModeBadge').textContent = s.wifi_mode || 'AP';
+    $('wifiModeBadge').className = s.wifi_mode === 'STA' ? 'badge ok' : 'badge warn';
+  }
+
+  async function sendSignal(sigId, btnEl) {
+    const dev = activeDevice();
+    if (!dev || !sigId) return;
+    const sig = (dev.signals || []).find((x) => x.id === sigId);
+    flashTxDot();
+    if (btnEl) {
+      btnEl.classList.add('sent');
+      setTimeout(() => btnEl.classList.remove('sent'), 200);
+    }
+    if (demoMode) {
+      addLog(`[DEMO TX] ${sig ? sig.name : sigId} (${sig ? sig.hex : ''})`);
+      toast(`Sent ${sig ? sig.name : ''} (demo)`);
+      return;
+    }
+    try {
+      const res = await api('/api/send', { method: 'POST', body: JSON.stringify({ deviceId: dev.id, id: sigId }) });
+      addLog(`TX ${sig ? sig.name : sigId} -> ${res.protocol} ${res.hex} (${res.mode})`);
+    } catch (e) {
+      addLog(`TX ERROR: ${e.message}`);
+      toast(`Send failed: ${e.message}`);
+    }
+  }
+
+  async function performCapture() {
+    if (demoMode) {
+      await new Promise((r) => setTimeout(r, 600));
+      return {
+        captured: true, protocol: 'NEC', hex: '0x20DF40BF', bits: 32,
+        freqKhz: 38, repeat: 0, recovered: true, glitchCount: 0, noisy: false, raw: [9000, 4500, 560, 1690]
+      };
+    }
+    return api('/api/capture', { method: 'POST', body: JSON.stringify({ timeoutMs: 6000 }) });
+  }
+
+  function formatCaptureExplanation(frame) {
+    if (frame.recovered) {
+      return `<span class="badge ok">NEC RECOVERED</span><div class="hint">Verified 32-bit NEC code recovered from bit timings (checksum passed). Transmits identically to a <strong>CLEAN</strong> capture.</div>`;
+    }
+    if (frame.noisy || frame.protocol === 'UNKNOWN') {
+      return `<span class="badge warn">RAW / NOISY</span><div class="hint">Could not verify a standard protocol. Saved raw timings only — try capturing again from slightly further away or a slight angle.</div>`;
+    }
+    return `<span class="badge ok">CLEAN</span><div class="hint">Decoded directly on the first pass with clean timings. Ready to save and transmit.</div>`;
+  }
+
+  async function saveSignalToActive(name, role, frame) {
+    const dev = activeDevice();
+    if (!dev) return;
+    const payload = {
+      deviceId: dev.id, name, role,
+      protocol: frame.protocol, hex: frame.hex, bits: frame.bits,
+      freqKhz: frame.freqKhz || 38, repeat: frame.repeat || 0, raw: frame.raw || []
+    };
+    if (demoMode) {
+      if (role !== 'custom') dev.signals = dev.signals.filter((s) => s.role !== role);
+      dev.signals.push({ id: 'sig-' + Date.now(), ...payload });
+      saveDemoData();
+    } else {
+      await api('/api/signals', { method: 'POST', body: JSON.stringify(payload) });
+    }
+    addLog(`Saved "${name}" (${role}) -> ${payload.hex}`);
+    await refreshDevices();
+    if (!demoMode) {
+      try {
+        const led = await api('/api/led');
+        $('ledEnabled').checked = !!led.enabled;
+        $('ledStyle').value = led.style || 'breath';
+        $('ledBrightness').value = led.brightness || 64;
+        $('ledBriVal').textContent = String(led.brightness || 64);
+        $('ledBadge').textContent = led.enabled ? 'ON' : 'OFF';
+        $('ledBadge').className = led.enabled ? 'badge ok' : 'badge';
+      } catch (_) {}
+    }
+  }
+
+  // Quick-Learn Wizard (inside Settings)
+  async function runQlStep() {
+    if (!qlActive) return;
+    if (!qlQueue.length) {
+      stopQl('All unmapped slots completed!');
+      return;
+    }
+    const [role, label] = qlQueue[0];
+    $('qlBadge').textContent = `${qlQueue.length} LEFT`;
+    $('qlBadge').className = 'badge warn';
+    $('qlBox').style.display = 'block';
+    $('qlBox').innerHTML = `Press <strong>${escapeHtml(label)}</strong> on your physical remote now... (6s window)`;
+    try {
+      const frame = await performCapture();
+      if (!qlActive) return;
+      await saveSignalToActive(label, role, frame);
+      qlQueue.shift();
+      $('qlBox').innerHTML = `Saved <strong>${escapeHtml(label)}</strong> (${escapeHtml(frame.hex)}). Next...`;
+      setTimeout(runQlStep, 450);
+    } catch (e) {
+      if (!qlActive) return;
+      $('qlBox').innerHTML = `Timeout waiting for <strong>${escapeHtml(label)}</strong>. Press <strong>Skip</strong> or wait — retrying...`;
+      setTimeout(runQlStep, 900);
+    }
+  }
+
+  function stopQl(msg) {
+    qlActive = false;
+    qlQueue = [];
+    $('qlBadge').textContent = 'OFF';
+    $('qlBadge').className = 'badge';
+    $('btnQlStart').disabled = false;
+    $('btnQlSkip').disabled = true;
+    $('btnQlStop').disabled = true;
+    if (msg) $('qlBox').innerHTML = escapeHtml(msg);
+  }
+
+  // Event Listeners
+  document.querySelectorAll('.tab-btn').forEach((b) => b.addEventListener('click', () => switchTab(b.dataset.tab)));
+
+  $('deviceSelect').addEventListener('change', (e) => {
+    state.activeDeviceId = e.target.value;
+    if (demoMode) saveDemoData();
+    renderDeviceSelect();
+    applyThemeAndAccent();
+    renderRemote();
+    renderSignalList();
+  });
+
+  $('capRole').addEventListener('change', () => {
+    const val = $('capRole').value;
+    if (val !== 'custom') $('capName').value = roleLabel(val);
+  });
+
+  $('numpadToggle').addEventListener('click', () => {
+    prefs.numpadOpen = !prefs.numpadOpen;
+    savePrefs();
+    applyOptionalButtons();
+  });
+
+  $('view-remote').addEventListener('click', (e) => {
+    const btn = e.target.closest('.r-btn');
+    if (!btn) return;
+    const sigId = btn.dataset.sigId;
+    const role = btn.dataset.role;
+    const label = btn.dataset.label || btn.textContent.trim();
+    if (!sigId && role) {
+      $('capRole').value = role;
+      $('capName').value = label;
+      switchTab('signals');
+      toast(`Ready to capture "${label}"`);
+      return;
+    }
+    if (sigId) sendSignal(sigId, btn);
+  });
+
+  $('sigSearch').addEventListener('input', renderSignalList);
+
+  $('sigList').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-act]');
+    if (!btn) return;
+    const id = btn.dataset.id;
+    const dev = activeDevice();
+    if (!dev) return;
+    const sig = (dev.signals || []).find((x) => x.id === id);
+    if (!sig) return;
+
+    if (btn.dataset.act === 'test') {
+      sendSignal(id);
+    } else if (btn.dataset.act === 'edit') {
+      editingSignalId = id;
+      $('editName').value = sig.name || '';
+      $('editRole').value = sig.role || 'custom';
+      $('editRepeat').value = sig.repeat || 0;
+      $('editModal').classList.add('open');
+    } else if (btn.dataset.act === 'recap') {
+      $('capRole').value = sig.role || 'custom';
+      $('capName').value = sig.name || '';
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      toast(`Press Start Capture to overwrite "${sig.name}"`);
+    } else if (btn.dataset.act === 'del') {
+      if (!confirm(`Delete "${sig.name}"?`)) return;
+      if (demoMode) {
+        dev.signals = dev.signals.filter((s) => s.id !== id);
+        saveDemoData();
+      } else {
+        await api(`/api/signals?deviceId=${encodeURIComponent(dev.id)}&id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+      }
+      addLog(`Deleted "${sig.name}"`);
+      await refreshDevices();
+      toast('Signal deleted');
+    }
+  });
+
+  $('btnEditCancel').addEventListener('click', () => $('editModal').classList.remove('open'));
+  $('btnEditSave').addEventListener('click', async () => {
+    const dev = activeDevice();
+    if (!dev || !editingSignalId) return;
+    const patch = {
+      name: $('editName').value.trim() || 'Button',
+      role: $('editRole').value,
+      repeat: Math.max(0, Math.min(5, parseInt($('editRepeat').value, 10) || 0))
+    };
+    try {
+      if (demoMode) {
+        const sig = dev.signals.find((s) => s.id === editingSignalId);
+        if (sig) {
+          if (patch.role !== 'custom') {
+            dev.signals.forEach((s) => { if (s.id !== editingSignalId && s.role === patch.role) s.role = 'custom'; });
+          }
+          Object.assign(sig, patch);
+          saveDemoData();
+        }
+      } else {
+        await api(`/api/signals?deviceId=${encodeURIComponent(dev.id)}&id=${encodeURIComponent(editingSignalId)}`, {
+          method: 'PATCH', body: JSON.stringify(patch)
+        });
+      }
+      $('editModal').classList.remove('open');
+      addLog(`Updated "${patch.name}" (${patch.role}, repeat=${patch.repeat})`);
+      await refreshDevices();
+      toast('Signal updated');
+    } catch (err) {
+      toast(`Update failed: ${err.message}`);
+    }
+  });
+
+  $('btnCapture').addEventListener('click', async () => {
+    $('captureBadge').textContent = 'LISTENING';
+    $('captureBadge').className = 'badge warn';
+    $('btnCapture').disabled = true;
+    $('btnTestCapture').disabled = true;
+    $('btnSaveCapture').disabled = true;
+    $('captureResult').innerHTML = 'Listening (6s)... press a button on your physical remote now.';
+
+    try {
+      const frame = await performCapture();
+      pendingCapture = frame;
+      $('btnTestCapture').disabled = false;
+      $('btnSaveCapture').disabled = false;
+      $('captureBadge').textContent = 'CAPTURED';
+      $('captureBadge').className = 'badge ok';
+      $('captureResult').innerHTML = `
+        <div><strong>Protocol:</strong> <span class="mono">${escapeHtml(frame.protocol)}</span> &middot; <strong>Hex:</strong> <span class="mono">${escapeHtml(frame.hex)}</span> (${frame.bits}b)</div>
+        <div><strong>Raw timings:</strong> ${(frame.raw || []).length} entries @ ${frame.freqKhz || 38} kHz</div>
+        <div style="margin-top:6px;">${formatCaptureExplanation(frame)}</div>
+      `;
+      addLog(`RX ${frame.protocol} ${frame.hex} (${frame.bits}b${frame.recovered ? ', recovered' : ''})`);
+    } catch (e) {
+      pendingCapture = null;
+      $('captureBadge').textContent = 'TIMEOUT';
+      $('captureBadge').className = 'badge err';
+      $('captureResult').innerHTML = `No signal captured (${escapeHtml(e.message)}). Point the remote at the sensor and try again.`;
+      addLog(`Capture error: ${e.message}`);
+    } finally {
+      $('btnCapture').disabled = false;
+    }
+  });
+
+  $('btnTestCapture').addEventListener('click', async () => {
+    if (!pendingCapture) return;
+    flashTxDot();
+    if (demoMode) { toast(`Demo test sent ${pendingCapture.hex}`); return; }
+    try {
+      const res = await api('/api/send-raw', { method: 'POST', body: JSON.stringify(pendingCapture) });
+      addLog(`TEST TX ${res.protocol} ${res.hex} (${res.mode})`);
+      toast(`Test sent (${res.mode})`);
+    } catch (e) { toast(`Test failed: ${e.message}`); }
+  });
+
+  $('btnSaveCapture').addEventListener('click', async () => {
+    if (!pendingCapture) return;
+    const role = $('capRole').value;
+    const name = $('capName').value.trim() || roleLabel(role);
+    try {
+      await saveSignalToActive(name, role, pendingCapture);
+      toast(`Saved "${name}"`);
+      pendingCapture = null;
+      $('btnSaveCapture').disabled = true;
+      $('btnTestCapture').disabled = true;
+      $('captureBadge').textContent = 'SAVED';
+    } catch (e) { toast(`Save failed: ${e.message}`); }
+  });
+
+  // Settings listeners
+  $('btnQlStart').addEventListener('click', () => {
+    const dev = activeDevice();
+    if (!dev) return;
+    const mapped = new Set((dev.signals || []).map((s) => s.role));
+    qlQueue = ROLES.filter(([r]) => {
+      if (r === 'custom') return false;
+      if (r.startsWith('color_') && !prefs.showColors) return false;
+      if (r === 'extra_1' && !prefs.showExtra1) return false;
+      if (r === 'extra_2' && !prefs.showExtra2) return false;
+      return !mapped.has(r);
+    });
+    if (!qlQueue.length) {
+      toast('All visible buttons are already mapped!');
+      return;
+    }
+    qlActive = true;
+    $('btnQlStart').disabled = true;
+    $('btnQlSkip').disabled = false;
+    $('btnQlStop').disabled = false;
+    runQlStep();
+  });
+  $('btnQlSkip').addEventListener('click', () => {
+    if (qlQueue.length) qlQueue.shift();
+    toast('Skipped slot');
+  });
+  $('btnQlStop').addEventListener('click', () => stopQl('Quick-Learn stopped.'));
+
+  $('themeSelect').addEventListener('change', (e) => {
+    prefs.theme = e.target.value;
+    savePrefs();
+    applyThemeAndAccent();
+  });
+  $('accentSwatches').addEventListener('click', (e) => {
+    const sw = e.target.closest('.swatch[data-accent]');
+    const dev = activeDevice();
+    if (!sw || !dev) return;
+    prefs.deviceAccents[dev.id] = sw.dataset.accent;
+    savePrefs();
+    applyThemeAndAccent();
+  });
+
+  ['optColorRow', 'optExtra1', 'optExtra2'].forEach((id) => {
+    $(id).addEventListener('change', () => {
+      prefs.showColors = $('optColorRow').checked;
+      prefs.showExtra1 = $('optExtra1').checked;
+      prefs.showExtra2 = $('optExtra2').checked;
+      savePrefs();
+      applyOptionalButtons();
+    });
+  });
+  $('optExtra1Label').addEventListener('input', (e) => { prefs.extra1Label = e.target.value || 'Extra 1'; savePrefs(); applyOptionalButtons(); });
+  $('optExtra2Label').addEventListener('input', (e) => { prefs.extra2Label = e.target.value || 'Extra 2'; savePrefs(); applyOptionalButtons(); });
+
+  $('btnWifiScan').addEventListener('click', async () => {
+    if (demoMode) { toast('Demo mode — scan works on live ESP32'); return; }
+    $('btnWifiScan').disabled = true;
+    $('btnWifiScan').textContent = '...';
+    try {
+      const data = await api('/api/wifi/scan');
+      const nets = (data.networks || []).sort((a, b) => b.rssi - a.rssi);
+      $('wifiScanSelect').innerHTML = nets.length
+        ? '<option value="">Select a network...</option>' + nets.map((n) => `<option value="${escapeHtml(n.ssid)}">${escapeHtml(n.ssid)} (${n.rssi} dBm)</option>`).join('')
+        : '<option value="">No networks found</option>';
+      toast(`Found ${nets.length} network(s)`);
+    } catch (e) { toast(`Scan failed: ${e.message}`); }
+    finally { $('btnWifiScan').disabled = false; $('btnWifiScan').textContent = 'Scan'; }
+  });
+  $('wifiScanSelect').addEventListener('change', (e) => { if (e.target.value) $('wifiSsid').value = e.target.value; });
+  $('btnWifiSave').addEventListener('click', async () => {
+    const ssid = $('wifiSsid').value.trim();
+    if (!ssid) { toast('Enter a Wi-Fi SSID'); return; }
+    if (demoMode) { toast('Demo mode'); return; }
+    try {
+      await api('/api/wifi', { method: 'POST', body: JSON.stringify({ ssid, password: $('wifiPass').value }) });
+      toast('Saved! Rebooting into STA mode...');
+    } catch (e) { toast(`Save failed: ${e.message}`); }
+  });
+  $('btnWifiReset').addEventListener('click', async () => {
+    if (demoMode) { toast('Demo mode'); return; }
+    if (!confirm('Clear saved Wi-Fi and reboot into SoftAP mode?')) return;
+    try {
+      await api('/api/wifi', { method: 'DELETE' });
+      toast('Cleared! Rebooting into AP mode...');
+    } catch (e) { toast(`Reset failed: ${e.message}`); }
+  });
+
+  $('btnAddDevice').addEventListener('click', async () => {
+    const name = $('newDevName').value.trim();
+    if (!name) return;
+    try {
+      if (demoMode) {
+        const id = 'dev-' + Date.now();
+        state.devices.push({ id, name, type: 'generic', icon: 'tv', signals: [] });
+        state.activeDeviceId = id;
+        saveDemoData();
+      } else {
+        const res = await api('/api/devices', { method: 'POST', body: JSON.stringify({ name, type: 'generic', icon: 'tv' }) });
+        state.activeDeviceId = res.id;
+      }
+      $('newDevName').value = '';
+      await refreshDevices();
+      toast(`Added "${name}"`);
+    } catch (e) { toast(`Add failed: ${e.message}`); }
+  });
+  $('btnDeleteDevice').addEventListener('click', async () => {
+    const dev = activeDevice();
+    if (!dev || state.devices.length <= 1) { toast('Keep at least one device'); return; }
+    if (!confirm(`Delete "${dev.name}" and all its buttons?`)) return;
+    if (demoMode) {
+      state.devices = state.devices.filter((d) => d.id !== dev.id);
+      state.activeDeviceId = state.devices[0]?.id || '';
+      saveDemoData();
+    } else {
+      await api(`/api/devices?id=${encodeURIComponent(dev.id)}`, { method: 'DELETE' });
+    }
+    await refreshDevices();
+    toast('Device deleted');
+  });
+  $('btnExport').addEventListener('click', () => {
+    if (demoMode) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
+      a.download = 'devices-backup.json';
+      a.click();
+    } else { window.location.href = '/api/export'; }
+  });
+  $('btnImport').addEventListener('click', () => $('importFile').click());
+  $('importFile').addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (!Array.isArray(parsed.devices)) throw new Error('Invalid backup format');
+      if (demoMode) { state = parsed; saveDemoData(); }
+      else { await api('/api/import', { method: 'POST', body: text }); }
+      await refreshDevices();
+      toast('Backup imported');
+    } catch (err) { toast(`Import failed: ${err.message}`); }
+    finally { e.target.value = ''; }
+  });
+
+  $('btnRefreshStatus').addEventListener('click', async () => {
+    if (demoMode) { toast('Demo mode'); return; }
+    try {
+      sysStatus = await api('/api/status');
+      renderDiagnostics();
+      toast('Status refreshed');
+    } catch (_) { toast('Refresh failed'); }
+  });
+
+  $('ledBrightness').addEventListener('input', (e) => {
+    $('ledBriVal').textContent = e.target.value;
+  });
+  $('btnLedSave').addEventListener('click', async () => {
+    if (demoMode) { toast('Demo mode'); return; }
+    const payload = {
+      enabled: $('ledEnabled').checked,
+      style: $('ledStyle').value,
+      brightness: parseInt($('ledBrightness').value, 10) || 64
+    };
+    try {
+      const res = await api('/api/led', { method: 'POST', body: JSON.stringify(payload) });
+      $('ledBadge').textContent = res.enabled ? 'ON' : 'OFF';
+      $('ledBadge').className = res.enabled ? 'badge ok' : 'badge';
+      toast('LED settings saved');
+      addLog(`LED updated: ${res.enabled ? 'ON' : 'OFF'}, ${res.style}, bri=${res.brightness}`);
+    } catch (e) { toast(`LED save failed: ${e.message}`); }
+  });
+
+  $('btnLoadDeviceLogs').addEventListener('click', async () => {
+    if (demoMode) { toast('Demo mode'); return; }
+    try {
+      const data = await api('/api/logs');
+      (data.logs || []).slice().reverse().forEach((line) => addLog(`[ESP] ${line}`));
+      toast(`Loaded ${(data.logs || []).length} log entries`);
+    } catch (e) { toast(`Logs failed: ${e.message}`); }
+  });
+
+  $('btnRemoteReboot').addEventListener('click', async () => {
+    if (demoMode) { toast('Demo mode'); return; }
+    if (!confirm('Reboot ESP32 now?')) return;
+    try {
+      await api('/api/reboot', { method: 'POST' });
+      toast('Rebooting ESP32...');
+    } catch (e) { toast(`Reboot failed: ${e.message}`); }
+  });
+
+  init();
+})();
+</script>
+</body>
+</html>

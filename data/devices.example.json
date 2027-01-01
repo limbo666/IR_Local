@@ -1,0 +1,131 @@
+{
+  "version": 1,
+  "activeDeviceId": "dev-tv",
+  "devices": [
+    {
+      "id": "dev-tv",
+      "name": "Living Room TV",
+      "type": "tv",
+      "icon": "tv",
+      "signals": [
+        {
+          "id": "sig-power",
+          "name": "Power",
+          "role": "power",
+          "protocol": "NEC",
+          "hex": "0x20DF10EF",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 560, 560, 1690, 560, 560, 560, 560, 560, 1690, 560, 1690]
+        },
+        {
+          "id": "sig-vol-up",
+          "name": "Volume Up",
+          "role": "vol_up",
+          "protocol": "NEC",
+          "hex": "0x20DF40BF",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 1690, 560, 560, 560, 560, 560, 560, 560, 1690, 560, 560]
+        },
+        {
+          "id": "sig-vol-down",
+          "name": "Volume Down",
+          "role": "vol_down",
+          "protocol": "NEC",
+          "hex": "0x20DFC03F",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 1690, 560, 1690, 560, 560, 560, 560, 560, 560, 560, 1690]
+        },
+        {
+          "id": "sig-mute",
+          "name": "Mute",
+          "role": "mute",
+          "protocol": "NEC",
+          "hex": "0x20DF906F",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 1690, 560, 560, 560, 1690, 560, 560, 560, 560, 560, 560]
+        },
+        {
+          "id": "sig-ch-up",
+          "name": "Channel Up",
+          "role": "ch_up",
+          "protocol": "NEC",
+          "hex": "0x20DF00FF",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 560, 560, 560, 560, 560, 560, 560, 560, 1690, 560, 1690]
+        },
+        {
+          "id": "sig-ch-down",
+          "name": "Channel Down",
+          "role": "ch_down",
+          "protocol": "NEC",
+          "hex": "0x20DF807F",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 1690, 560, 560, 560, 560, 560, 560, 560, 1690, 560, 1690]
+        },
+        {
+          "id": "sig-input",
+          "name": "Input / Source",
+          "role": "input",
+          "protocol": "SAMSUNG",
+          "hex": "0xE0E0807F",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [4500, 4500, 560, 1690, 560, 1690, 560, 1690, 560, 560, 560, 560, 560, 1690]
+        },
+        {
+          "id": "sig-menu",
+          "name": "Menu",
+          "role": "menu",
+          "protocol": "SONY",
+          "hex": "0x070",
+          "bits": 12,
+          "freqKhz": 40,
+          "repeat": 0,
+          "raw": [2400, 600, 1200, 600, 1200, 600, 1200, 600, 600, 600, 600, 600]
+        },
+        {
+          "id": "sig-ok",
+          "name": "OK",
+          "role": "ok",
+          "protocol": "NEC",
+          "hex": "0x20DF22DD",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 560, 560, 1690, 560, 560, 560, 1690, 560, 560, 560, 1690]
+        },
+        {
+          "id": "sig-netflix",
+          "name": "Netflix",
+          "role": "custom",
+          "protocol": "NEC",
+          "hex": "0x20DF6A95",
+          "bits": 32,
+          "freqKhz": 38,
+          "repeat": 0,
+          "raw": [9000, 4500, 560, 560, 560, 1690, 560, 1690, 560, 560, 560, 1690, 560, 560]
+        }
+      ]
+    },
+    {
+      "id": "dev-soundbar-example",
+      "name": "Soundbar (Future Example)",
+      "type": "audio",
+      "icon": "speaker",
+      "signals": []
+    }
+  ]
+}
