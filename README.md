@@ -24,7 +24,7 @@ Accessible from any phone, tablet, or desktop browser at **`http://ir.local/`**,
 - **UDP Auto-Discovery (Port `4210`):** Finds the device IP, hostname, MAC, and RSSI automatically on the LAN — even when mDNS `.local` isn't available.
 - **Deep Customization:** Unlimited devices, **per-device color themes** (7 accent colors), 3 base themes (`Charcoal Dark`, `OLED Black`, `Steel Slate`), toggleable Color Row & 2 custom extra buttons, persisted `0–9` numpad, and a software-configurable **WS2812 status LED** (`on/off`, `breath`/`steady`, brightness).
 - **Effortless Learning & Editing:** Edit button names, remote slots, and **IR repeat counts** inline without deleting; **Quick-Learn Wizard** for fast setup; automatic **TSOP1730 NEC bit-period recovery**.
-- **Set-It-and-Forget-It Maintenance:** Wireless **`ArduinoOTA`** updates, NVS-protected Wi-Fi & LED settings, 15 s STA → SoftAP fallback, reset-reason diagnostics, ring-buffer logs, remote reboot, and 1-click JSON backup/restore.
+- **Set-It-and-Forget-It Maintenance:** Wireless **HTTP OTA (`POST /api/update`)** & `ArduinoOTA`, 20 s hardware Task Watchdog (`esp_task_wdt`), `WiFi.setSleep(false)` with active reconnect & UDP re-bind, NVS-protected Wi-Fi/LED/diag settings, persistent `/diag.log` (`GET`/`POST`/`DELETE /api/diag`), remote reboot, and 1-click JSON backup/restore.
 
 ---
 
@@ -98,7 +98,7 @@ Use a logic-level N-MOSFET (`IRLZ44N` / `AO3400`) or NPN (`BC337` / `S8050` / `2
 | SoftAP Mode | Blue | Breath or steady (setting) |
 | IR Capturing (Listening) | Amber | Fast pulse |
 | IR Transmitting (TX) | Cyan / White | ~120 ms flash |
-| OTA Updating | Purple | Fast pulse |
+| OTA Updating | Purple | Steady solid (zero RMT noise during flash writes) |
 
 ---
 
@@ -114,7 +114,10 @@ pio run -e esp32dev -t uploadfs --upload-port COM5
 
 ### Wireless OTA Updates
 ```powershell
-# Firmware only (preserves saved devices, Wi-Fi, and LED settings)
+# Recommended: rock-solid HTTP OTA (works reliably through Windows Firewall)
+curl -F "firmware=@.pio/build/esp32dev/firmware.bin" http://ir.local/api/update
+
+# Alternative: ArduinoOTA (firmware only — preserves saved devices, Wi-Fi, and LED settings)
 pio run -e esp32dev -t upload --upload-port ir.local
 
 # Web UI (LittleFS) — export backup first!
@@ -131,8 +134,10 @@ curl -X POST http://ir.local/api/import -H "Content-Type: application/json" --da
 
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/api/status` | Health, IP, RSSI, mDNS, heap, uptime, LittleFS, reset reason, OTA status, pins |
-| `GET` | `/api/logs` | Recent ring-buffer events (last 16 logs) |
+| `GET` | `/api/status` | Health, IP, RSSI, mDNS, heap, `min_free_heap_bytes`, `last_send_ms`, `max_send_ms`, LittleFS, reset reason, OTA status |
+| `GET / POST / DELETE` | `/api/diag` | Read/toggle/clear NVS-controlled persistent `/diag.log` (4 KB cap) |
+| `GET` | `/api/logs` | Recent in-RAM ring-buffer events (last 16 logs) |
+| `POST` | `/api/update` | Wireless HTTP firmware OTA upload (`multipart/form-data`, `firmware.bin`) |
 | `POST` | `/api/reboot` | Remote restart |
 | `GET / POST` | `/api/led` | Read or update WS2812 LED (`enabled`, `brightness`, `style`) |
 | `GET / POST / DELETE` | `/api/devices` | Multi-device CRUD |
@@ -179,8 +184,9 @@ rest_command:
 | `src/main.cpp` | Boot sequence, NVS Wi-Fi STA/AP manager, mDNS, `ArduinoOTA`, UDP discovery |
 | `src/storage.h/.cpp` | LittleFS persistence with atomic writes and RAM cache |
 | `src/ir_handler.h/.cpp` | `IRremoteESP8266` wrapper with repeat filtering & NEC bit-period recovery |
-| `src/status_led.h/.cpp` | Non-blocking WS2812 status LED controller with NVS settings |
-| `src/web_server.h/.cpp` | HTTP static file server, REST API, ring-buffer logs |
+| `src/status_led.h/.cpp` | Non-blocking WS2812 status LED controller (`rgbLedWrite`) with NVS settings |
+| `src/diag_log.h/.cpp` | NVS-toggleable persistent `/diag.log` (4 KB cap) + send duration metrics |
+| `src/web_server.h/.cpp` | HTTP static file server, REST API, HTTP OTA (`/api/update`), ring-buffer logs |
 | `src/secrets.h.example` | Optional compile-time Wi-Fi fallback template |
 | `data/index.html` | Self-contained 4-tab web interface |
 | `data/devices.example.json` | Example multi-device JSON schema |
