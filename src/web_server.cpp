@@ -22,6 +22,11 @@ String gIpAddress = "192.168.4.1";
 uint32_t gRestartAtMs = 0;
 bool gOtaReady = false;
 String gLastOtaError = "";
+uint32_t gWifiDiscCount = 0;
+int gLastDiscReason = 0;
+const char* gLastDiscName = "";
+uint32_t gHttpReqCount = 0;
+uint32_t gSendCount = 0;
 
 constexpr size_t LOG_RING_SIZE = 16;
 String gLogRing[LOG_RING_SIZE];
@@ -43,6 +48,7 @@ const char* resetReasonString() {
 }
 
 void sendJson(int statusCode, const JsonDocument& doc) {
+  gHttpReqCount++;
   NetWatch::noteInboundTraffic();
   String payload;
   payload.reserve(measureJson(doc) + 1);
@@ -109,6 +115,14 @@ void handleStatus() {
   doc["mdns"] = String(MDNS_HOSTNAME) + ".local";
   doc["udp_port"] = UDP_DISCOVERY_PORT;
   doc["uptime_s"] = millis() / 1000;
+  doc["sdk_version"] = ESP.getSdkVersion();
+  doc["bssid"] = (gWifiMode == "STA") ? WiFi.BSSIDstr() : "";
+  doc["channel"] = (gWifiMode == "STA") ? WiFi.channel() : 0;
+  doc["wifi_disc_count"] = gWifiDiscCount;
+  doc["last_disc_reason"] = gLastDiscReason;
+  doc["last_disc_name"] = gLastDiscName;
+  doc["http_req_count"] = gHttpReqCount;
+  doc["send_count"] = gSendCount;
   doc["free_heap_bytes"] = ESP.getFreeHeap();
   doc["min_free_heap_bytes"] = ESP.getMinFreeHeap();
   doc["last_send_ms"] = DiagLog::getLastSendMs();
@@ -397,6 +411,7 @@ void handleSend() {
     return;
   }
   StatusLed::flashTx(); // Start flash AFTER blocking IR burst so the full ~180ms is visible
+  gSendCount++;
   DiagLog::recordSendDuration(millis() - t0);
 
   JsonDocument res;
@@ -635,6 +650,73 @@ void handleHttpOtaComplete() {
   gRestartAtMs = millis() + 600;
 }
 
+// Single-file wireless Web UI update: replaces ONLY /index.html.gz (never touches /devices.json!)
+File gUiUploadFile;
+bool gUiUploadFailed = false;
+String gUiUploadError = "";
+
+void handleUiUpload() {
+  HTTPUpload& upload = server.upload();
+  esp_task_wdt_reset();
+
+  if (upload.status == UPLOAD_FILE_START) {
+    gUiUploadFailed = false;
+    gUiUploadError = "";
+    if (gUiUploadFile) gUiUploadFile.close();
+    gUiUploadFile = LittleFS.open("/index.tmp.gz", "w");
+    if (!gUiUploadFile) {
+      gUiUploadFailed = true;
+      gUiUploadError = "failed_to_open_temp";
+    }
+    WebUi::addLog("UI OTA started: " + upload.filename);
+    DiagLog::logEvent("UI_OTA_START");
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (!gUiUploadFailed && gUiUploadFile) {
+      if (gUiUploadFile.write(upload.buf, upload.currentSize) != upload.currentSize) {
+        gUiUploadFailed = true;
+        gUiUploadError = "write_failed";
+      }
+    }
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (gUiUploadFile) {
+      gUiUploadFile.flush();
+      gUiUploadFile.close();
+    }
+    if (!gUiUploadFailed) {
+      if (LittleFS.exists(INDEX_HTML_GZ_PATH)) {
+        LittleFS.remove(INDEX_HTML_GZ_PATH);
+      }
+      if (!LittleFS.rename("/index.tmp.gz", INDEX_HTML_GZ_PATH)) {
+        gUiUploadFailed = true;
+        gUiUploadError = "rename_failed";
+      } else {
+        WebUi::addLog("UI OTA OK (" + String(upload.totalSize) + " B)");
+        DiagLog::logEvent("UI_OTA_OK " + String(upload.totalSize) + "B");
+      }
+    } else {
+      LittleFS.remove("/index.tmp.gz");
+      DiagLog::logEvent("UI_OTA_ERR " + gUiUploadError);
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    if (gUiUploadFile) gUiUploadFile.close();
+    LittleFS.remove("/index.tmp.gz");
+    gUiUploadFailed = true;
+    gUiUploadError = "aborted";
+    DiagLog::logEvent("UI_OTA_ABORTED");
+  }
+}
+
+void handleUiUploadComplete() {
+  if (gUiUploadFailed) {
+    sendError(500, "ui_ota_failed", gUiUploadError.c_str());
+    return;
+  }
+  JsonDocument res;
+  res["ok"] = true;
+  res["message"] = "Web UI updated wirelessly (devices.json untouched).";
+  sendJson(200, res);
+}
+
 } // namespace
 
 namespace WebUi {
@@ -651,6 +733,12 @@ void addLog(const String& message) {
 void setOtaStatus(bool ready, const String& lastError) {
   gOtaReady = ready;
   gLastOtaError = lastError;
+}
+
+void setWifiDiscStats(uint32_t count, int lastReason, const char* lastReasonName) {
+  gWifiDiscCount = count;
+  gLastDiscReason = lastReason;
+  gLastDiscName = lastReasonName;
 }
 
 void begin(const char* wifiMode, const String& ipAddress) {
@@ -686,6 +774,7 @@ void begin(const char* wifiMode, const String& ipAddress) {
   server.on("/api/wifi", HTTP_POST, handleWifiSave);
   server.on("/api/wifi", HTTP_DELETE, handleWifiReset);
   server.on("/api/update", HTTP_POST, handleHttpOtaComplete, handleHttpOtaUpload);
+  server.on("/api/update-ui", HTTP_POST, handleUiUploadComplete, handleUiUpload);
   server.onNotFound([]() {
     if (server.method() == HTTP_OPTIONS) {
       handleOptions();

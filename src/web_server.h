@@ -10,5 +10,6 @@ void loop();
 
 void addLog(const String& message);
 void setOtaStatus(bool ready, const String& lastError);
+void setWifiDiscStats(uint32_t count, int lastReason, const char* lastReasonName);
 
 } // namespace WebUi

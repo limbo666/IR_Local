@@ -6,7 +6,7 @@
 namespace {
 
 constexpr const char* DIAG_LOG_PATH = "/diag.log";
-constexpr size_t DIAG_MAX_BYTES = 4096;
+constexpr size_t DIAG_MAX_BYTES = 8192; // 8 KB ring-rotated log
 constexpr uint32_t LOW_HEAP_THRESHOLD = 40960; // 40 KB
 
 bool gEnabled = true;
@@ -30,11 +30,11 @@ void rotateIfNeeded() {
   f.close();
   if (sz < DIAG_MAX_BYTES) return;
 
-  // Keep only the newest ~2 KB so log never grows unbounded.
+  // Keep only the newest ~4 KB so log never grows unbounded.
   f = LittleFS.open(DIAG_LOG_PATH, "r");
   if (!f) return;
-  if (sz > 2048) {
-    f.seek(sz - 2048);
+  if (sz > 4096) {
+    f.seek(sz - 4096);
   }
   String tail = f.readString();
   f.close();

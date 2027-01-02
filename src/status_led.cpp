@@ -25,7 +25,11 @@ void writeRgb(uint8_t r, uint8_t g, uint8_t b, float scale) {
   lastR = rs;
   lastG = gs;
   lastB = bs;
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
   rgbLedWrite(STATUS_LED_PIN, rs, gs, bs);
+#else
+  neopixelWrite(STATUS_LED_PIN, rs, gs, bs);
+#endif
 }
 
 void baseColor(LedState st, uint8_t& r, uint8_t& g, uint8_t& b) {

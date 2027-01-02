@@ -6,6 +6,7 @@
 #include <WiFi.h>
 #include <WiFiUdp.h>
 #include <esp_task_wdt.h>
+#include <esp_wifi.h>
 
 #include "config.h"
 #include "diag_log.h"
@@ -27,11 +28,34 @@ uint32_t gLastAnnounceMs = 0;
 uint32_t gLastWifiCheckMs = 0;
 uint32_t gLastReconnectMs = 0;
 uint32_t gDisconnectedSinceMs = 0;
+uint32_t gWifiDiscCount = 0;
 bool gWasStaConnected = false;
 
 // Thread-safe flag written from WiFi event callback; drained on main loop() thread.
 volatile int gLastDisconnectReason = 0;
 volatile bool gDisconnectEventPending = false;
+int gLastLoggedDiscReason = 0;
+
+const char* wifiReasonName(int reason) {
+  switch (reason) {
+    case 1:   return "UNSPECIFIED";
+    case 2:   return "AUTH_EXPIRE";
+    case 3:   return "AUTH_LEAVE";
+    case 4:   return "ASSOC_EXPIRE";
+    case 5:   return "ASSOC_TOOMANY";
+    case 6:   return "NOT_AUTHED";
+    case 7:   return "NOT_ASSOCED";
+    case 8:   return "ASSOC_LEAVE";
+    case 15:  return "4WAY_TIMEOUT";
+    case 200: return "BEACON_TIMEOUT";
+    case 201: return "NO_AP_FOUND";
+    case 202: return "AUTH_FAIL";
+    case 203: return "ASSOC_FAIL";
+    case 204: return "HANDSHAKE_TIMEOUT";
+    case 205: return "CONNECTION_FAIL";
+    default:  return "UNKNOWN";
+  }
+}
 
 void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
   if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
@@ -64,6 +88,8 @@ bool startWiFi(String& outMode, String& outIp) {
     WiFi.mode(WIFI_STA);
     WiFi.setSleep(false); // Prevent modem sleep dropping HTTP/UDP packets
     WiFi.setAutoReconnect(true);
+    // Universal 2.4 GHz compatibility: lock to 20 MHz channel width (HT20).
+    esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
     WiFi.begin(ssid.c_str(), pass.c_str());
 
     const uint32_t start = millis();
@@ -178,10 +204,15 @@ void checkWifiHealth() {
   // Drain exact 802.11 disconnect reason safely on the main loop() thread.
   if (gDisconnectEventPending) {
     gDisconnectEventPending = false;
-    const int reason = gLastDisconnectReason;
-    Serial.printf("[WiFi] Disconnect event reason=%d\n", reason);
-    WebUi::addLog("WiFi disc reason=" + String(reason));
-    DiagLog::logEvent("WIFI_DISC reason=" + String(reason));
+    gWifiDiscCount++;
+    gLastLoggedDiscReason = gLastDisconnectReason;
+    const char* name = wifiReasonName(gLastLoggedDiscReason);
+    Serial.printf("[WiFi] Disconnect #%lu reason=%d (%s)\n",
+                  static_cast<unsigned long>(gWifiDiscCount),
+                  gLastLoggedDiscReason, name);
+    WebUi::addLog("WiFi disc r=" + String(gLastLoggedDiscReason) + " " + name);
+    DiagLog::logEvent("WIFI_DISC #" + String(gWifiDiscCount) + " r=" + String(gLastLoggedDiscReason) + " " + name);
+    WebUi::setWifiDiscStats(gWifiDiscCount, gLastLoggedDiscReason, name);
   }
 
   const uint32_t now = millis();
@@ -269,6 +300,7 @@ void setup() {
   WebUi::begin(gWifiMode.c_str(), gIpAddress);
 
   // Enable 20-second task watchdog so any hard lockup auto-recovers cleanly.
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && ESP_ARDUINO_VERSION_MAJOR >= 3
   esp_task_wdt_config_t wdtCfg = {
     .timeout_ms = 20000,
     .idle_core_mask = 0,
@@ -277,6 +309,9 @@ void setup() {
   if (esp_task_wdt_reconfigure(&wdtCfg) != ESP_OK) {
     esp_task_wdt_init(&wdtCfg);
   }
+#else
+  esp_task_wdt_init(20, true);
+#endif
   esp_task_wdt_add(nullptr);
   Serial.println("[WDT] Task watchdog enabled (20s)");
 }
