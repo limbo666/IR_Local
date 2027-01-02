@@ -110,6 +110,7 @@ void handleStatus() {
   doc["device"] = "ESP32 IR Remote";
   doc["board"] = BOARD_PROFILE_NAME;
   doc["wifi_mode"] = gWifiMode;
+  doc["ssid"] = (gWifiMode == "STA") ? WiFi.SSID() : String(WIFI_AP_SSID);
   doc["ip"] = (gWifiMode == "STA") ? WiFi.localIP().toString() : WiFi.softAPIP().toString();
   doc["rssi"] = (gWifiMode == "STA") ? WiFi.RSSI() : 0;
   doc["mdns"] = String(MDNS_HOSTNAME) + ".local";

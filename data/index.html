@@ -811,6 +811,9 @@ button, input, select { font: inherit; color: inherit; }
         <span>Wi-Fi Setup (AP &harr; STA)</span>
         <span class="badge" id="wifiModeBadge">AP</span>
       </h3>
+      <div class="capture-box" id="wifiCurrentInfo" style="margin-top:0; margin-bottom:10px;">
+        Loading current Wi-Fi status...
+      </div>
       <div class="field" style="display:flex; gap:8px;">
         <select id="wifiScanSelect" class="select">
           <option value="">Click Scan to find networks...</option>
@@ -1364,6 +1367,15 @@ button, input, select { font: inherit; color: inherit; }
     $('fsBar').style.width = `${pct}%`;
     $('wifiModeBadge').textContent = s.wifi_mode || 'AP';
     $('wifiModeBadge').className = s.wifi_mode === 'STA' ? 'badge ok' : 'badge warn';
+    if ($('wifiCurrentInfo')) {
+      const ssidLabel = s.ssid ? escapeHtml(s.ssid) : 'Unknown';
+      const chInfo = s.channel ? ` &middot; Ch ${s.channel}` : '';
+      const rssiInfo = s.wifi_mode === 'STA' ? ` &middot; ${s.rssi} dBm` : '';
+      $('wifiCurrentInfo').innerHTML = `<strong>Connected to:</strong> <span class="mono">${ssidLabel}</span> (${escapeHtml(s.wifi_mode)})<br><span class="sig-sub">${escapeHtml(s.ip)}${rssiInfo}${chInfo}</span>`;
+      if (s.wifi_mode === 'STA' && s.ssid && !$('wifiSsid').value) {
+        $('wifiSsid').value = s.ssid;
+      }
+    }
   }
 
   async function sendSignal(sigId, btnEl) {
